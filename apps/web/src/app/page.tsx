@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { listTargets } from "@/lib/targets";
+import { loadScoreboard } from "@/lib/payback";
 import { KosList } from "@/components/KosList";
 
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
   let targets = [] as Awaited<ReturnType<typeof listTargets>>;
+  let board: Awaited<ReturnType<typeof loadScoreboard>> | null = null;
   let error: string | null = null;
 
   try {
-    targets = await listTargets();
+    [targets, board] = await Promise.all([listTargets(), loadScoreboard()]);
   } catch (err) {
     error = err instanceof Error ? err.message : "Could not reach the database";
   }
@@ -22,7 +24,7 @@ export default async function Page() {
             {error}
           </p>
         ) : (
-          <KosList targets={targets} />
+          <KosList targets={targets} board={board} />
         )}
         <footer style={{
           marginTop: 40, display: "flex", gap: 16, justifyContent: "center",

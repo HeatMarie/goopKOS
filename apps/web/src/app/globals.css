@@ -90,7 +90,7 @@ tbody tr:hover { background: rgba(45, 226, 255, 0.05); }
   .kos-table td { padding: 0 !important; min-width: 0 !important; white-space: normal !important; }
   .kos-table td.c-target { flex: 1 1 calc(100% - 110px); order: 1; }
   .kos-table td.c-remove { flex: 0 0 auto; order: 2; }
-  .kos-table td.c-lvl, .kos-table td.c-zone, .kos-table td.c-kills {
+  .kos-table td.c-lvl, .kos-table td.c-zone, .kos-table td.c-kills, .kos-table td.c-bounty {
     order: 3; flex: 0 0 auto; display: flex; align-items: center; font-size: 13px !important;
   }
   .kos-table td[data-label]::before {

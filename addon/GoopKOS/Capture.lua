@@ -60,8 +60,8 @@ end
 
 local LIST_MAX = 20   -- chat lines; the rest is summed up as "+N more"
 
---- /kos list: one line per person, most kills first, then most recent.
---- Kills are counted from incidents, same as the website's count(*).
+--- /kos list: one line per person, biggest bounty first, then most recent.
+--- Score and bounty come from incidents, same as the website (see Rivalry.lua).
 function KOS:PrintList()
   local byName, people = {}, {}
   for _, e in ipairs(GoopKOSDB.incidents) do
@@ -96,7 +96,8 @@ function KOS:PrintList()
     return
   end
   table.sort(people, function(a, b)
-    if a.count ~= b.count then return a.count > b.count end
+    local ba, bb = KOS.Bounty(a.back, a.count), KOS.Bounty(b.back, b.count)
+    if ba ~= bb then return ba > bb end
     return a.last > b.last
   end)
 
@@ -105,8 +106,8 @@ function KOS:PrintList()
     local p = people[i]
     print("  " .. classColored(p.name, p.class)
       .. (p.level and (" (" .. p.level .. ")") or "")
-      .. "  |cffff7a18x" .. p.count .. "|r"
-      .. (p.back > 0 and ("  |cff7dff3a+" .. p.back .. " back|r") or "")
+      .. "  |cffff7a18" .. KOS.ScoreText(p.back, p.count) .. "|r"
+      .. "  |cff7dff3a+" .. KOS.Bounty(p.back, p.count) .. "|r"
       .. "  |cff9d9d9d" .. ago(p.last) .. (p.by and (" by " .. p.by) or "") .. "|r")
   end
   if #people > LIST_MAX then
@@ -137,17 +138,19 @@ function KOS:Merge(entry)
   return true
 end
 
---- Names currently on the list, for the nameplate highlight.
+--- Names currently on the list, for the nameplate highlight: lower name ->
+--- what a kill on them is worth now (always a number, so truthy).
 function KOS:ActiveNames()
   local names = {}
-  for _, entry in ipairs(GoopKOSDB.incidents) do
-    if entry.name and entry.kind ~= "revenge" then names[entry.name:lower()] = true end
+  for key, r in pairs(self:Records()) do
+    if r.theirs > 0 then names[key] = KOS.Bounty(r.ours, r.theirs) end
   end
   return names
 end
 
 --- Is this name on the KOS list? Returns nil if not, otherwise
---- { name, count, back, last, zone, by, class, level } from the reports we hold.
+--- { name, count, back, bounty, last, zone, by, class, level } from the reports
+--- we hold. count = times they got us, back = times we got them.
 --- Someone with only revenge entries is not a threat, so not listed.
 --- Used by /kos check, the tooltip and the target warning.
 function KOS:Lookup(name)
@@ -169,7 +172,10 @@ function KOS:Lookup(name)
       end
     end
   end
-  if r and r.count > 0 then return r end
+  if r and r.count > 0 then
+    r.bounty = KOS.Bounty(r.back, r.count)
+    return r
+  end
   return nil
 end
 
@@ -249,6 +255,9 @@ function KOS:Record(name, kind, note, unit, guid, known)
 
   GoopKOSDB.counter = (GoopKOSDB.counter or 0) + 1
 
+  -- What this is worth is decided by the score before it lands.
+  local oursBefore, theirsBefore, worth = KOS:Standing(name)
+
   local class
   if unit then
     local _, eng = UnitClass(unit)
@@ -283,11 +292,17 @@ function KOS:Record(name, kind, note, unit, guid, known)
   if self.RefreshNameplates then self:RefreshNameplates() end
 
   if kind == "revenge" then
-    say("revenge logged: you got " .. name .. " back.")
-  elseif kind == "killed_me" then
-    say(name .. " killed you and was added to the KOS list.")
+    say("revenge logged: you got " .. name .. " back. |cff7dff3a+" .. worth
+      .. (worth == 1 and " point" or " points") .. "|r, now "
+      .. KOS.ScoreText(oursBefore + 1, theirsBefore) .. " with them.")
   else
-    say(name .. " was added to the KOS list.")
+    local score = KOS.ScoreText(oursBefore, theirsBefore + 1)
+    local pay = "getting them back is worth |cff7dff3a+" .. KOS.Bounty(oursBefore, theirsBefore + 1) .. "|r"
+    if kind == "killed_me" then
+      say(name .. " killed you and was added to the KOS list. " .. score .. ", " .. pay .. ".")
+    else
+      say(name .. " was added to the KOS list. " .. score .. ", " .. pay .. ".")
+    end
   end
 end
 
@@ -350,6 +365,16 @@ SlashCmdList.GOOPKOS = function(msg)
     return
   end
 
+  if msg == "help" or msg == "?" then
+    KOS:PrintHelp()
+    return
+  end
+
+  if msg == "score" or msg == "scores" or msg == "top" then
+    KOS:PrintScore()
+    return
+  end
+
   -- /kos check (target) or /kos check Name: read-only lookup, never records.
   if msg == "check" or msg:match("^check%s") then
     -- No note here, so everything after "check" is the name ("First Last",
@@ -372,6 +397,7 @@ SlashCmdList.GOOPKOS = function(msg)
       say(name .. " is not on the KOS list.")
     else
       say(r.name .. " is on the KOS list: " .. r.count .. (r.count == 1 and " report" or " reports")
+        .. ", score " .. KOS.ScoreText(r.back, r.count) .. ", worth +" .. r.bounty
         .. (r.zone and (", last in " .. r.zone) or ""))
     end
     return

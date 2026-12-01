@@ -2,11 +2,12 @@
 ## Title: GoopKOS
 ## Notes: Shared kill-on-sight list for In Goop We Trust
 ## Author: Heat
-## Version: 0.4.0
+## Version: 0.5.0
 ## SavedVariables: GoopKOSDB
 
 WebData.lua
 Capture.lua
+Rivalry.lua
 Sync.lua
 Nameplates.lua
 Tooltip.lua

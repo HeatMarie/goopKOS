@@ -8,7 +8,7 @@
     "watch": "pnpm --filter @goopkos/watcher start",
     "typecheck": "tsc -b --pretty",
     "addon:zip": "node scripts/addon-zip.mjs",
-    "test": "node --test addon/test/addon.test.mjs",
+    "test": "node --test addon/test/addon.test.mjs packages/core/test/rivalry.test.mjs",
     "helper:build": "node scripts/build-helper.mjs"
   },
   "devDependencies": {
