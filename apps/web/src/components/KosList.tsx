@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Target } from "@goopkos/core";
+import type { Scoreboard, Target } from "@goopkos/core";
 import { classColor, className } from "@/lib/classes";
 import { AddTarget, RemoveTarget } from "@/components/AddTarget";
 import { GetAddon } from "@/components/GetAddon";
+import { Payback } from "@/components/Payback";
 
 type Filter = "all" | "active" | "retired";
 
@@ -19,14 +20,14 @@ function when(iso: string | null): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function KosList({ targets }: { targets: Target[] }) {
+export function KosList({ targets, board }: { targets: Target[]; board: Scoreboard | null }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [adding, setAdding] = useState(false);
   const [gettingAddon, setGettingAddon] = useState(false);
 
   const maxKills = useMemo(
-    () => Math.max(1, ...targets.map((t) => t.kills)),
+    () => Math.max(1, ...targets.map((t) => t.theirs)),
     [targets],
   );
 
@@ -45,7 +46,7 @@ export function KosList({ targets }: { targets: Target[] }) {
   }, [targets, query, filter]);
 
   const wanted = useMemo(
-    () => [...targets].sort((a, b) => b.kills - a.kills).slice(0, 3),
+    () => [...targets].sort((a, b) => b.bounty - a.bounty || b.theirs - a.theirs).slice(0, 3),
     [targets],
   );
 
@@ -192,31 +193,37 @@ export function KosList({ targets }: { targets: Target[] }) {
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{
+                <span title="Our kills on them / their kills on us" style={{
                   fontFamily: "var(--mono)", fontSize: 25, fontWeight: 600,
                   fontVariantNumeric: "tabular-nums", lineHeight: 1,
                 }}>
-                  {t.kills}
+                  {t.revenge}<span style={{ color: "var(--dim)" }}>/</span>{t.theirs}
                 </span>
                 <span style={{
                   fontFamily: "var(--mono)", fontSize: 10.5, letterSpacing: "0.12em",
                   textTransform: "uppercase", color: "var(--muted)", lineHeight: 1.35,
                 }}>
-                  kills<br />on us
+                  us / them
                 </span>
-                {t.revenge > 0 && (
-                  <span title="Times one of us got them back" style={{
-                    marginLeft: "auto", fontFamily: "var(--mono)", fontSize: 12,
-                    color: "#7dff3a", textShadow: "0 0 6px rgba(125, 255, 58, 0.5)",
-                  }}>
-                    🗡 {t.revenge} back
-                  </span>
-                )}
+                <span title="Points for getting them back" style={{
+                  marginLeft: "auto", fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600,
+                  color: "var(--accent-3)", border: "1px solid var(--accent-3)", borderRadius: 5,
+                  padding: "3px 8px",
+                }}>
+                  +{t.bounty} bounty
+                </span>
               </div>
+              {t.lastAvengedBy && (
+                <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                  Last gooped back by <span style={{ color: "#7dff3a" }}>{t.lastAvengedBy}</span>
+                </span>
+              )}
             </article>
           ))}
         </div>
       </section>
+
+      {board && <Payback board={board} />}
 
       <div style={{
         display: "flex", flexWrap: "wrap", alignItems: "center",
@@ -261,7 +268,8 @@ export function KosList({ targets }: { targets: Target[] }) {
               <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 20px", whiteSpace: "nowrap" }}>Target</th>
               <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px" }}>Lvl</th>
               <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px", whiteSpace: "nowrap" }}>Last seen</th>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px" }}>Kills</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px" }}>Score</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px", whiteSpace: "nowrap" }} title="Points for getting them back">Bounty</th>
               <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px" }}>Why they are on here</th>
               <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 20px", whiteSpace: "nowrap" }}>Added</th>
               <th scope="col" style={{ padding: "14px 20px 14px 0" }}><span className="sr">Remove</span></th>
@@ -287,28 +295,31 @@ export function KosList({ targets }: { targets: Target[] }) {
                 <td className="c-zone" data-label="Seen" style={{ padding: "15px 16px", fontSize: 13.5, color: "var(--text-2)", whiteSpace: "nowrap" }}>
                   {t.lastZone ?? "—"}
                 </td>
-                <td className="c-kills" data-label="Kills" style={{ padding: "15px 16px", minWidth: 104 }}>
+                <td className="c-kills" data-label="Score" style={{ padding: "15px 16px", minWidth: 104 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                    <span style={{ fontFamily: "var(--mono)", fontSize: 14, fontWeight: 600, fontVariantNumeric: "tabular-nums", minWidth: 14 }}>
-                      {t.kills}
+                    <span title="Our kills on them / their kills on us" style={{ fontFamily: "var(--mono)", fontSize: 14, fontWeight: 600, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                      {t.revenge}<span style={{ color: "var(--dim)" }}>/</span>{t.theirs}
                     </span>
                     <span style={{ display: "block", width: 56, height: 4, borderRadius: 2, background: "var(--track)", overflow: "hidden" }}>
                       <span style={{
                         display: "block", height: "100%",
-                        width: `${Math.round((t.kills / maxKills) * 100)}%`,
+                        width: `${Math.round((t.theirs / maxKills) * 100)}%`,
                         background: "linear-gradient(90deg, var(--accent), var(--accent-3))", borderRadius: 2,
                         boxShadow: "0 0 6px rgba(255, 47, 180, 0.6)",
                       }} />
                     </span>
                   </div>
-                  {t.revenge > 0 && (
-                    <div title="Times one of us got them back" style={{
+                  {t.lastAvengedBy && (
+                    <div title={`Last got them back: ${when(t.lastAvengedAt)}`} style={{
                       marginTop: 5, fontFamily: "var(--mono)", fontSize: 11.5, whiteSpace: "nowrap",
                       color: "#7dff3a", textShadow: "0 0 6px rgba(125, 255, 58, 0.5)",
                     }}>
-                      🗡 {t.revenge} back
+                      🗡 {t.lastAvengedBy}
                     </div>
                   )}
+                </td>
+                <td className="c-bounty" data-label="Bounty" style={{ padding: "15px 16px", fontFamily: "var(--mono)", fontSize: 14, fontWeight: 600, color: t.bounty > 1 ? "var(--accent-3)" : "var(--dim)", whiteSpace: "nowrap" }}>
+                  +{t.bounty}
                 </td>
                 <td className="c-note" style={{ padding: "15px 16px", fontSize: 13.5, color: "var(--text-2)", lineHeight: 1.5, minWidth: 300 }}>
                   {t.lastNote ?? <span style={{ color: "var(--dim)" }}>No reason recorded</span>}

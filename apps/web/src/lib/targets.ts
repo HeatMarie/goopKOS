@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import type { Target } from "@goopkos/core";
+import { bounty, type Target } from "@goopkos/core";
 
 interface Row {
   id: string;
@@ -12,6 +12,9 @@ interface Row {
   last_seen_at: Date;
   kills: number;
   revenge: number;
+  theirs: number;
+  last_avenged_by: string | null;
+  last_avenged_at: Date | null;
   incident_count: number;
   last_zone: string | null;
   last_note: string | null;
@@ -26,6 +29,10 @@ export async function listTargets(): Promise<Target[]> {
        t.first_seen_at, t.last_seen_at,
        count(i.id) filter (where i.kind = 'killed_me')::int as kills,
        count(i.id) filter (where i.kind = 'revenge')::int   as revenge,
+       count(i.id) filter (where i.kind <> 'revenge')::int  as theirs,
+       (array_agg(i.reported_by order by i.occurred_at desc)
+          filter (where i.kind = 'revenge'))[1]             as last_avenged_by,
+       max(i.occurred_at) filter (where i.kind = 'revenge') as last_avenged_at,
        count(i.id)::int                                     as incident_count,
        (array_agg(i.zone        order by i.occurred_at desc)
           filter (where i.zone is not null))[1]             as last_zone,
@@ -39,7 +46,9 @@ export async function listTargets(): Promise<Target[]> {
      group by t.id
      -- Someone we only ever got revenge on was never a threat: not listed.
      having count(i.id) = 0 or count(i.id) filter (where i.kind <> 'revenge') > 0
-     order by kills desc, last_incident_at desc nulls last, t.name asc`,
+     order by greatest(1, 1 + count(i.id) filter (where i.kind <> 'revenge')
+                          - count(i.id) filter (where i.kind = 'revenge')) desc,
+              kills desc, last_incident_at desc nulls last, t.name asc`,
   );
 
   return res.rows.map((r) => ({
@@ -53,6 +62,10 @@ export async function listTargets(): Promise<Target[]> {
     lastSeenAt: r.last_seen_at.toISOString(),
     kills: r.kills,
     revenge: r.revenge,
+    theirs: r.theirs,
+    bounty: bounty(r.revenge, r.theirs),
+    lastAvengedBy: r.last_avenged_by,
+    lastAvengedAt: r.last_avenged_at ? r.last_avenged_at.toISOString() : null,
     incidentCount: r.incident_count,
     lastZone: r.last_zone,
     lastNote: r.last_note,

@@ -39,6 +39,7 @@ local function badgeFor(plate)
   text:SetTextColor(COLOR[1], COLOR[2], COLOR[3])
   text:SetText(BADGE_TEXT)
   text:SetPoint("BOTTOM")
+  badge.text = text   -- our own frame, so it is safe to keep fields on it
 
   badge:Hide()
   badges[plate] = badge
@@ -48,7 +49,7 @@ end
 function KOS:IsOnList(unit)
   local name = KOS.FullName(unit)
   if not name or (issecretvalue and issecretvalue(name)) then return false end
-  return names[name:lower()] or false
+  return names[name:lower()] or false   -- the bounty on them, or false
 end
 
 function KOS:DecorateNameplate(unit)
@@ -56,7 +57,11 @@ function KOS:DecorateNameplate(unit)
   local plate = C_NamePlate.GetNamePlateForUnit(unit)
   if not plate then return end
   -- Plates are recycled between units, so always set the state both ways.
-  badgeFor(plate):SetShown(KOS:IsOnList(unit))
+  local badge = badgeFor(plate)
+  local worth = KOS:IsOnList(unit)
+  -- A fat bounty shows on the plate: [KOS +4].
+  badge.text:SetText((worth and worth >= 2) and (BADGE_TEXT:sub(1, -2) .. " +" .. worth .. "]") or BADGE_TEXT)
+  badge:SetShown(worth and true or false)
 end
 
 function KOS:RefreshNameplates()

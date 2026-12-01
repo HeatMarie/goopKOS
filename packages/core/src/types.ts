@@ -45,6 +45,13 @@ export interface Target {
   kills: number;
   /** Times one of us got them back (kind = 'revenge'). */
   revenge: number;
+  /** Times they got us: every report that is not a revenge. */
+  theirs: number;
+  /** What a kill on them is worth right now, see rivalry.ts. */
+  bounty: number;
+  /** Who last got them back, if anyone has. */
+  lastAvengedBy: string | null;
+  lastAvengedAt: string | null;
   incidentCount: number;
   lastZone: string | null;
   lastNote: string | null;

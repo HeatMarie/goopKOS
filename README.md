@@ -83,8 +83,10 @@ on startup. `pnpm --filter @goopkos/watcher find` just prints what it finds.
 | `/kos recent` | Opens a window of the last 8 enemy players you targeted, moused over or saw a nameplate for. Click one to log them as `ganked` |
 | *dying* | The same window opens as "Who gooped you?": enemy players from WoW's death recap first (marked "hit you", so a ganker shows even when a monster got the last hit), then enemies seen in the last 3 minutes. Click one to log them as `killed_me` |
 | *key bindings* | Esc → Options → Keybindings → AddOns → GoopKOS: "KOS my target" and "Show recent enemies" |
-| `/kos list` | Prints who is on the list: one line per person, class-colored, with how many times they got you (`x3`), when, and who reported it. Most kills first; the top 20 print |
-| `/kos revenge` / `/kos got` | Logs that you got your target back (target their body). `/kos revenge Name [note]` works without a target. Also a key binding: "Got revenge on my target" |
+| `/kos help` (or `?`) | Prints every command and the scoring rules |
+| `/kos list` | Prints who is on the list: one line per person, class-colored, with the score (`0/3`, us/them), the bounty (`+4`), when, and who reported it. Biggest bounty first; the top 20 print |
+| `/kos score` | The payback leaderboard (points per player) and the three enemies worth the most right now |
+| `/kos revenge` / `/kos got` | Logs that you got your target back (pays the bounty) (target their body). `/kos revenge Name [note]` works without a target. Also a key binding: "Got revenge on my target" |
 | *killing someone on the list* | If they die near you while you are in a fight, a **Revenge?** box asks. Click **Got 'em!** to log it. Never logged automatically, since a groupmate or a guard may have done it |
 | `/kos version` | Prints your addon version |
 | `/kos recap` (or `deaths`) | Your last 3 deaths from WoW's death recap: each name once with a count, grouped into enemy players, friendly players and mobs |
@@ -116,6 +118,35 @@ Anyone on the list gets an orange `[KOS]` badge above their nameplate, which
 is the actual point — you never have to read the list while you play. The
 badge is its own frame on the base nameplate, so it shows with the default
 nameplates or any nameplate addon.
+
+## The game
+
+Every enemy on the list is a rivalry with a score, **us/them**: `ours` is how
+many times one of us got them back (`revenge` incidents), `theirs` is how many
+times they got us (every other incident). A new enemy who kills someone is
+**0/1**; when someone gets them back it is **1/1**.
+
+Killing someone who owes us is worth more than farming someone we already beat.
+A kill pays a **bounty** of `1 + theirs - ours`, never below 1:
+
+| Score | Bounty |
+| --- | --- |
+| 0/1 | 2 |
+| 0/5 | 6 |
+| 1/1 | 1 |
+| 10/2 | 1 |
+
+Points go to whoever logged the revenge. Nothing extra is stored or synced:
+the score and the points are replayed from the incident list in time order, by
+`addon/GoopKOS/Rivalry.lua` in game and `packages/core/src/rivalry.ts` on the
+site, which share the same rules. In game the bounty shows in `/kos list`,
+`/kos check`, the tooltip, the Revenge? box and as `[KOS +4]` on the nameplate
+when it is 2 or more. The site shows the score and bounty on every row, a
+**Payback** section with the leaderboard and the latest kills on the Horde, and
+who last got each enemy back.
+
+The addon keeps 30 days of incidents (the site keeps everything), so in game the
+score is a rolling 30 days and can differ from the site's all-time numbers.
 
 Revenge is its own incident kind (`revenge`). It never counts as a kill on
 us: the site shows it as "🗡 N back", Discord has a "We got revenge on them"

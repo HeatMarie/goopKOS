@@ -105,7 +105,7 @@ function boot() {
   run(PRELUDE, "prelude");
   run(`GoopKOSDB = { incidents = {}, counter = 0 }; KOS = {}`);
   // Files get their own chunk each; they take (ADDON_NAME, KOS) as varargs.
-  for (const f of ["Capture.lua", "Tooltip.lua"]) {
+  for (const f of ["Capture.lua", "Rivalry.lua", "Tooltip.lua"]) {
     lua.lua_pushstring(L, to_luastring(src(f)));
     lua.lua_setglobal(L, to_luastring("__src"));
     run(`loadAddonFile(__src, "${f}")`, f);
@@ -201,7 +201,7 @@ test("tooltip: listed enemy gets a KOS line, unlisted enemy says so, friendlies 
   t.run(`GameTooltip.tooltipUnit = "mouseover"`);
   const lines = t.tooltip();
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /KOS list: 1 report/);
+  assert.match(lines[0], /KOS list: score 0\/1, worth \+2 \(1 report\)/);
 
   t.setUnit("mouseover", "Innocent Bystander", "Horde");
   assert.deepEqual(t.tooltip(), ["|cff9d9d9dNot on KOS list|r"]);
@@ -274,4 +274,77 @@ test("/kos debug reports and never adds anyone", () => {
   t.slash("debug");
   assert.equal(t.count(), 0);
   assert.match(t.printed().join("\n"), /tooltip hook/);
+});
+
+test("bounty: 1 + theirs - ours, never below 1", () => {
+  const t = boot();
+  t.run(`assert(KOS.Bounty(0, 1) == 2 and KOS.Bounty(0, 5) == 6)`);
+  t.run(`assert(KOS.Bounty(1, 1) == 1 and KOS.Bounty(10, 2) == 1)`);
+});
+
+test("a new killer is 0/1, getting them back makes it 1/1", () => {
+  const t = boot();
+  t.addIncident("Rezzer Rrectem", "killed_me");
+  t.run(`local o, th, b = KOS:Standing("rezzer rrectem"); assert(o == 0 and th == 1 and b == 2)`);
+  t.addIncident("Rezzer Rrectem", "revenge");
+  t.run(`local o, th, b = KOS:Standing("Rezzer Rrectem"); assert(o == 1 and th == 1 and b == 1)`);
+});
+
+test("recording logs the score and what the payback is worth", () => {
+  const t = boot();
+  t.run(`KOS:Record("Newguy", "killed_me")`);
+  assert.match(t.printed()[0], /0\/1, getting them back is worth \+2/);
+  t.advance(10);
+  t.run(`KOS:Record("Newguy", "revenge")`);
+  assert.match(t.printed()[1], /you got Newguy back\. \+2 points, now 1\/1/);
+  t.advance(10);
+  t.run(`KOS:Record("Newguy", "revenge")`);
+  assert.match(t.printed()[2], /\+1 point,/, "farming someone we beat pays 1");
+});
+
+test("/kos list: score and bounty, biggest bounty first", () => {
+  const t = boot();
+  for (let i = 0; i < 5; i++) t.addIncident("Bigdebt Guy");
+  t.addIncident("Bigdebt Guy", "revenge");
+  for (let i = 0; i < 3; i++) t.addIncident("Ahead Guy");
+  for (let i = 0; i < 8; i++) t.addIncident("Ahead Guy", "revenge");
+  t.slash("list");
+  const out = t.printed().join("\n");
+  assert.ok(out.indexOf("Bigdebt Guy") < out.indexOf("Ahead Guy"));
+  assert.match(out, /Bigdebt Guy\s+1\/5\s+\+5/);
+  assert.match(out, /Ahead Guy\s+8\/3\s+\+1/);
+});
+
+test("/kos score replays payback points per player", () => {
+  const t = boot();
+  for (let i = 0; i < 3; i++) t.addIncident("Gankface Guy");
+  t.run(`table.insert(GoopKOSDB.incidents, { clientId = "r1", name = "Gankface Guy", kind = "revenge", occurredAt = now - 50, reportedBy = "Heat" })`);
+  t.run(`table.insert(GoopKOSDB.incidents, { clientId = "r2", name = "Gankface Guy", kind = "revenge", occurredAt = now - 40, reportedBy = "Alt" })`);
+  t.run(`local sb = KOS:Scoreboard()
+    assert(sb.avengers[1].name == "Heat" and sb.avengers[1].points == 4)
+    assert(sb.avengers[2].name == "Alt" and sb.avengers[2].points == 3)`);
+  t.slash("score");
+  const out = t.printed().join("\n");
+  assert.match(out, /payback board/);
+  assert.match(out, /1\. Heat\s+4 pts/);
+  assert.match(out, /Worth the most/);
+});
+
+test("/kos help prints the commands and the rules, and records nothing", () => {
+  const t = boot();
+  t.slash("help");
+  t.slash("?");
+  const out = t.printed().join("\n");
+  assert.match(out, /\/kos score/);
+  assert.match(out, /\/kos revenge/);
+  assert.match(out, /1 \+ their kills - ours/);
+  assert.equal(t.count(), 0);
+});
+
+test("/kos check shows score and bounty", () => {
+  const t = boot();
+  t.addIncident("Rezzer Rrectem");
+  t.addIncident("Rezzer Rrectem");
+  t.slash("check Rezzer Rrectem");
+  assert.match(t.printed()[0], /score 0\/2, worth \+3/);
 });

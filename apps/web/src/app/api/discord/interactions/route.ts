@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { nameKey, validateIncident } from "@goopkos/core";
+import { bounty, nameKey, validateIncident } from "@goopkos/core";
 import { db } from "@/lib/db";
 import { insertIncident } from "@/lib/ingest";
 import { className } from "@/lib/classes";
@@ -60,6 +60,7 @@ function describe(s: Summary): string {
   const who = [className(s.class), s.level ? `level ${s.level}` : null].filter((x) => x && x !== "Unknown").join(", ");
   const lines = [
     `**${md(s.name)}**${who ? ` (${who})` : ""}: **${s.kills}** kill${s.kills === 1 ? "" : "s"} on us, ${s.reports} report${s.reports === 1 ? "" : "s"}`,
+    `Score **${s.revenge}/${s.reports}** (us/them). Getting them is worth **+${bounty(s.revenge, s.reports)}**`,
   ];
   if (s.revenge > 0) lines.push(`🗡️ Gooped back **${s.revenge}** time${s.revenge === 1 ? "" : "s"}`);
   if (s.last_zone) lines.push(`Last seen in ${md(s.last_zone)}`);
@@ -106,16 +107,18 @@ async function add(i: Interaction): Promise<NextResponse> {
 
   const s = await summary(incident.name);
   if (incident.kind === "revenge") {
+    // The bounty is what it was before this kill: score without it.
+    const pts = s ? bounty(s.revenge - 1, s.reports) : 1;
     return reply(
-      `🗡️ **${md(reporter)}** gooped **${md(incident.name)}** back. Revenge!` +
-        (s ? `\nScore: they got us **${s.kills}**, we got them **${s.revenge}**.` : "") +
+      `🗡️ **${md(reporter)}** gooped **${md(incident.name)}** back. Revenge! **+${pts}** payback` +
+        (s ? `\nScore with them: **${s.revenge}/${s.reports}** (us/them).` : "") +
         (incident.note ? `\n> ${md(incident.note)}` : ""),
     );
   }
   const verb = incident.kind === "killed_me" ? "killed one of us" : "ganked us";
   return reply(
     `🎯 **${md(incident.name)}** ${verb}. Added to KOS by **${md(reporter)}**.` +
-      (s ? `\nNow **${s.kills}** kill${s.kills === 1 ? "" : "s"} on us across ${s.reports} report${s.reports === 1 ? "" : "s"}.` : "") +
+      (s ? `\nNow **${s.kills}** kill${s.kills === 1 ? "" : "s"} on us across ${s.reports} report${s.reports === 1 ? "" : "s"}. Score **${s.revenge}/${s.reports}**, getting them back is worth **+${bounty(s.revenge, s.reports)}**.` : "") +
       (incident.note ? `\n> ${md(incident.note)}` : ""),
   );
 }

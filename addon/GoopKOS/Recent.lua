@@ -322,7 +322,8 @@ local function checkRevenge(unit)
   local name = KOS.FullName(unit)
   if not name or (issecretvalue and issecretvalue(name)) then return end
   local key = name:lower()
-  if not KOS:ActiveNames()[key] then return end
+  local worth = KOS:ActiveNames()[key]
+  if not worth then return end
   if asked[key] and time() - asked[key] < 120 then return end
   asked[key] = time()
 
@@ -333,7 +334,7 @@ local function checkRevenge(unit)
 
   if not prompt then buildPrompt() end
   prompt.entry = e
-  prompt.text:SetText(label(e) .. " is down!")
+  prompt.text:SetText(label(e) .. " is down!  " .. GOOP_GREEN .. "+" .. worth .. "|r")
   prompt:Show()
   C_Timer.After(30, function()
     if prompt.entry == e then prompt:Hide() end
