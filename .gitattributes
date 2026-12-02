@@ -1,0 +1,8 @@
+# Keep line endings the same on every machine, so the addon zip built by
+# `pnpm addon:zip` has the same bytes whoever builds it.
+* text=auto
+*.lua text eol=lf
+*.toc text eol=lf
+*.xml text eol=lf
+*.zip binary
+*.jpg binary

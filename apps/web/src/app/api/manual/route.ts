@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { validateIncident } from "@goopkos/core";
 import { db } from "@/lib/db";
 import { insertIncident } from "@/lib/ingest";
+import { forgetAnalysis } from "@/lib/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     await client.query("begin");
     await insertIncident(client, incident, "web");
     await client.query("commit");
+    forgetAnalysis();
   } catch (err) {
     await client.query("rollback");
     console.error("[manual]", err);

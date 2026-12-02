@@ -2171,6 +2171,67 @@ test("who is who: we announce ourselves at login, and tell late joiners everyone
     assert(GoopKOSDB.accounts["me myself"], "still learned locally")`);
 });
 
+test("login: the identity is announced once the BattleTag is ready, and retried a few times until then", () => {
+  const t = boot({ ui: true });
+  t.run(`
+    sent = {}
+    C_ChatInfo = { SendAddonMessage = function(_, msg) sent[#sent + 1] = msg end }
+    function GetChannelName() return 7 end
+
+    -- No tag yet: nothing is sent and one retry is waiting.
+    local retries = {}
+    C_Timer = { After = function(secs, fn) if secs == 5 then retries[#retries + 1] = fn end end }
+    BNGetInfo = nil
+    KOS:AnnounceIdentityRetry()
+    assert(#sent == 0 and #retries == 1, "waits for the tag")
+
+    -- The tag arrives: the retry announces it and does not schedule another.
+    BNGetInfo = function() return 1, "Me#1000" end
+    table.remove(retries, 1)()
+    assert(#retries == 0, "done once announced")
+    assert(sent[1] and sent[1]:find("Me#1000", 1, true), tostring(sent[1]))
+
+    -- A client that never has a tag gives up after a handful of tries.
+    sent, BNGetInfo = {}, nil
+    local asked = 0
+    C_Timer = { After = function(secs, fn) if secs == 5 then asked = asked + 1; fn() end end }
+    KOS:AnnounceIdentityRetry()
+    assert(asked == 6, "tried " .. asked .. " times")
+    assert(#sent == 0)`);
+});
+
+test("sync: entries from friends that are not real are dropped; impossible numbers are cleared, the rest kept", () => {
+  const t = boot({ ui: true });
+  t.run(`
+    local function peer(e)
+      fire("CHAT_MSG_ADDON", "GOOPKOS", KOS.WireMessage("NEW", e), "CHANNEL", "Pal-Realm")
+    end
+    local base = { name = "Zzz", kind = "killed_me", occurredAt = now, reportedBy = "Pal" }
+    local function with(id, extra)
+      local e = { clientId = id }
+      for k, v in pairs(base) do e[k] = v end
+      for k, v in pairs(extra) do e[k] = v end
+      return e
+    end
+
+    -- Not a real kind, or a time a day or more in the future: dropped.
+    peer(with("bad-kind", { kind = "bogus" }))
+    peer(with("bad-future", { occurredAt = now + 90000 }))
+    assert(not KOS.byClientId["bad-kind"], "unknown kind dropped")
+    assert(not KOS.byClientId["bad-future"], "future time dropped")
+
+    -- Numbers outside their range are cleared, like the website does; the kill stays.
+    peer(with("odd-numbers", { flags = 999, hp = 500, dead = 999999, level = 500 }))
+    local e = KOS.byClientId["odd-numbers"]
+    assert(e, "the kill itself is kept")
+    assert(e.flags == nil and e.hp == nil and e.dead == nil and e.level == nil, "impossible numbers cleared")
+
+    -- Sane numbers pass through untouched.
+    peer(with("good", { flags = 1, hp = 20, dead = 600, level = 60 }))
+    local g = KOS.byClientId["good"]
+    assert(g and g.flags == 1 and g.hp == 20 and g.dead == 600 and g.level == 60, "sane entry unchanged")`);
+});
+
 // ---------------------------------------------------------------------------
 // The hunt: a commitment
 // ---------------------------------------------------------------------------

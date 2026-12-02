@@ -12,6 +12,11 @@ export function isPackaged(): boolean {
   return !/^node(\.exe)?$/i.test(basename(process.execPath));
 }
 
+/** A path can hold & or < (it goes inside an XML file). */
+function xmlEscape(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /**
  * Start the program (in background mode) when the person signs in, or stop
  * doing so. Returns false if it can't be done, e.g. when run from source.
@@ -41,7 +46,7 @@ export function setAutostart(on: boolean): boolean {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>com.goopkos.helper</string>
-<key>ProgramArguments</key><array><string>${exe}</string><string>--background</string></array>
+<key>ProgramArguments</key><array><string>${xmlEscape(exe)}</string><string>--background</string></array>
 <key>RunAtLoad</key><true/>
 </dict></plist>
 `,

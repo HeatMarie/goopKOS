@@ -622,7 +622,6 @@ SlashCmdList.GOOPKOS = function(msg)
     return
   end
 
-  -- Probe: can addons read Blizzard's Death Recap here? Run right after dying.
   -- Your last few deaths from WoW's death recap, cleaned up: each name once
   -- with a count, split into enemy players, friendly players and mobs.
   if msg == "recap" or msg == "deaths" then

@@ -98,6 +98,27 @@ end
 
 KOS.Deserialize = deserialize
 
+local VALID_KINDS = { killed_me = true, ganked = true, revenge = true }
+local MAX_FUTURE = 86400   -- a friend's clock may be off, but not by more than a day
+
+--- Make an entry from a friend safe to merge, or return nil to drop it. The channel
+--- password ships in the public download, so anyone can send anything. This follows
+--- validateIncident on the website (packages/core/src/types.ts): an entry that is
+--- not a real kill or revenge, or has an impossible time, is dropped; an optional
+--- number outside its range (flags, hp, dead, level) is cleared and the rest is kept.
+--- Only for peers: our own entries are built here.
+local function sanitize(entry)
+  if not VALID_KINDS[entry.kind] then return nil end
+  if #entry.name > 64 or #entry.clientId > 128 then return nil end
+  if entry.occurredAt <= 0 or entry.occurredAt > time() + MAX_FUTURE then return nil end
+  local function within(v, lo, hi) return v and v >= lo and v <= hi and v or nil end
+  entry.level = within(entry.level, 1, 100)
+  entry.flags = within(entry.flags, 0, 255)
+  entry.hp    = within(entry.hp, 0, 100)
+  entry.dead  = within(entry.dead, 0, 86400)
+  return entry
+end
+
 local function channelIndex()
   local id = GetChannelName(CHANNEL)
   if id and id > 0 then return id end
@@ -176,6 +197,19 @@ function KOS:AnnounceIdentity()
   if not tag then return end
   KOS:LearnAccount(KOS.FullName("player"), tag)
   enqueue("v1\tID\t" .. esc(KOS.FullName("player")) .. "\t" .. esc(tag))
+end
+
+--- The BattleTag is not always ready right at login, so keep asking for a little
+--- while before giving up. Does nothing on a client that never has one.
+local IDENTITY_TRIES, IDENTITY_EVERY = 6, 5
+
+function KOS:AnnounceIdentityRetry(tries)
+  tries = tries or 0
+  if KOS.MyAccount and KOS.MyAccount() then
+    KOS:AnnounceIdentity()
+  elseif tries < IDENTITY_TRIES then
+    C_Timer.After(IDENTITY_EVERY, function() KOS:AnnounceIdentityRetry(tries + 1) end)
+  end
 end
 
 --- Queue any ready-made message (used by the ledger for pledges and payments).
@@ -274,6 +308,7 @@ f:SetScript("OnEvent", function(_, event, ...)
     if kind ~= "NEW" and kind ~= "FULL" then return end
 
     local entry = deserialize(body)
+    entry = entry and sanitize(entry)
     if not entry then return end
 
     local isNew, upgraded = KOS:Merge(entry)

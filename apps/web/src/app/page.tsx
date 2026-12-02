@@ -13,7 +13,9 @@ export default async function Page() {
   try {
     [targets, board] = await Promise.all([listTargets(), loadScoreboard()]);
   } catch (err) {
-    error = err instanceof Error ? err.message : "Could not reach the database";
+    // The details (host names, SQL) stay in the server log, not on a public page.
+    console.error("[page]", err);
+    error = "The list could not be loaded right now. Try again in a minute.";
   }
 
   return (

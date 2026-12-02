@@ -25,7 +25,8 @@
 
 ## Conventions
 
-- Settings are `GoopKOSDB.<name>Off` (default on). Window position:
+- Settings are `GoopKOSDB.<name>Off` (default on). `KOS.Option("huntOff")` answers "is
+  it ON?" (true unless the flag is set), so it reads backwards. Window position:
   `GoopKOSDB.windowPos`; minimap angle: `GoopKOSDB.minimapAngle`.
 - Chat lines go through `KOS.Say` so the voice stays in one place.
 - New incident fields are **appended** to the sync `FIELDS` list (older addons
@@ -43,6 +44,10 @@
   that must stay identical: change both, update the golden vectors, read the diff.
 - Engine code is Lua 5.1 only (no `//`, no bit operators, no `goto`) and must
   iterate deterministically (sort anything that came from `pairs`).
+- Anything that arrives from the sync channel is checked (`sanitize` in `Sync.lua`)
+  before it is merged: the channel password is in the public zip.
+- A timer or event handler that calls a missing function only fails when it fires, and the
+  tests stub timers. `addon/test/lint.test.mjs` checks every called `KOS` function is defined.
 - Anything stored as an **incident** affects scoring; new kinds of record
   (pledges, bounties, votes) go in their own ledger stream.
 
@@ -75,6 +80,12 @@
   white = neutral numbers, heat ramp = threat, cyan ramp = hated, grey-to-pink ramp = ranks.
 - Do not stack big text in a banner next to buttons; give each line a job. Show
   empty places as "open spot" rows instead of leaving a hole under a short list.
+
+## Line endings
+
+`.gitattributes` keeps Lua, TOC and XML files LF in the repo and on checkout, so the zip
+built by `pnpm addon:zip` is the same on every machine. (Before it existed, the zip built
+on Windows had CRLF files.)
 
 ## Tool/automation quirks (for the assistant)
 

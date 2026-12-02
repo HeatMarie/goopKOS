@@ -1,11 +1,11 @@
 import type { PoolClient } from "pg";
 import { nameKey, type Incident } from "@goopkos/core";
-import { forgetAnalysis } from "@/lib/engine";
 
 /**
  * Upsert the target, then insert the incident keyed on clientId. Returns true
  * if the incident was new. Shared by the watcher upload and the web form so
- * both go through the same idempotent path. Call inside a transaction.
+ * both go through the same idempotent path. Call inside a transaction, and call
+ * forgetAnalysis() once it has committed so the next list uses the new data.
  */
 export async function insertIncident(
   client: PoolClient,
@@ -63,8 +63,6 @@ export async function insertIncident(
   );
 
   // A row that came back by updating an existing one is a duplicate, not new.
-  const added = insertRes.rowCount === 1 && insertRes.rows[0]?.inserted === true;
-  // New (or upgraded) data: the next list or reply must not use a stale analysis.
-  if (insertRes.rowCount === 1) forgetAnalysis();
-  return added;
+  // (Callers drop the cached analysis with forgetAnalysis() after they commit.)
+  return insertRes.rowCount === 1 && insertRes.rows[0]?.inserted === true;
 }

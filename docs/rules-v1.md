@@ -93,14 +93,21 @@ flat amount (or the new, halved bounty if they are still on the board).
 Points per avenger (by `reportedBy`), kills, last time. Ties: points, then kills,
 then most recent, then name.
 
-## Not built yet (owner decided, see roadmap.md)
-- Players by Battle.net account (characters as a second tab), custom display name.
-- Posted bounties on anyone, claims, spendable points, hate marks.
-- Gold pledges and the ledger.
+## Built since these rules were written
+- Players by BattleTag (Players view on the Leaderboard).
+- Gold pledges and the ledger (addon side, [pledges.md](pledges.md)): they never touch
+  the incident list, so they cannot change a score.
+- Monthly seasons and ranks ([game-design.md](game-design.md) 2.5): season points are
+  the payback feed from the start of the UTC month.
+- Alerts (banners for Most Wanted and anyone on the list nearby).
+
+## Not built yet (owner decided, see [roadmap.md](roadmap.md))
+- A custom display name and an alias list for old character-only history.
+- Posted bounties on anyone, spendable points, hate marks.
 - Kill disputes: anyone can say "he didn't kill"; everyone votes; with proof, half
   the doubters' points go to the killer; a proven liar loses half their points
   into the pot on whoever killed *them*.
-- Seasons (monthly), ranks by kills, achievements.
+- Achievements and a month recap.
 - A bonus for *our* camping of a known camper (owner joked about it; wording
-  unclear, see questions.md).
-- Alerts, Discord digest, honor-kill auto-verification.
+  unclear, see questions.md N1).
+- A Discord digest, honor-kill auto-verification.

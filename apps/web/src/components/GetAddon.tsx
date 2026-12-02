@@ -157,8 +157,9 @@ export function GetAddon({ onClose }: { onClose: () => void }) {
         </p>
         <p style={step}>
           It&apos;s a game: every enemy has a score, <strong>us/them</strong>. Someone kills you, they&apos;re 0/1.
-          Get them back and it&apos;s 1/1. Killing someone who owes us pays more, so 0/5 is worth 6 points and
-          10/2 is worth 1. <span style={code}>/kos score</span> shows the leaderboard, and{" "}
+          Get them back and it&apos;s 1/1. The five most dangerous enemies are <strong>Most Wanted</strong> and
+          carry a bounty (the more dangerous, the bigger); getting anyone else pays 5 points.{" "}
+          <span style={code}>/kos score</span> shows the leaderboard, and{" "}
           <span style={code}>/kos help</span> lists every command.
         </p>
         <p style={step}>Anyone on the list gets an orange <strong>[KOS]</strong> tag over their nameplate. It syncs with everyone else running it.</p>

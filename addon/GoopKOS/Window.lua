@@ -133,6 +133,9 @@ local OPTIONS = {
   { key = "minimapHidden", label = "Show the minimap button", apply = updateMinimap },
 }
 
+--- Is this setting on? Settings are saved as "<name>Off" flags, so the answer is
+--- true unless the flag is set: KOS.Option("huntOff") means "the tracker is ON".
+--- (The name reads backwards, but renaming it would touch every caller.)
 function KOS.Option(key) return not (GoopKOSDB and GoopKOSDB[key]) end
 
 local function setOption(o, on)
