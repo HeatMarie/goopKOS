@@ -30,6 +30,23 @@ function KOS:DescribeListed(r)
     .. (r.with and #r.with > 0 and (", ganks with " .. table.concat(r.with, ", ", 1, math.min(#r.with, 3))) or "")
 end
 
+--- The same facts as DescribeListed, split into short lines for the tooltip, so it
+--- stays narrow instead of stretching across the screen.
+function KOS:TooltipLines(r)
+  local lines = {}
+  lines[1] = "KOS list: score " .. KOS.ScoreText(r.back or 0, r.count)
+    .. (r.threatTier and (", " .. r.threatTier) or "")
+    .. (r.onBoard and (", Most Wanted #" .. r.boardRank) or "")
+  lines[2] = "worth +" .. (r.bounty or 1)
+    .. " (" .. r.count .. (r.count == 1 and " report" or " reports") .. ")"
+    .. (r.last and r.last > 0 and (", last " .. lastSeen(r.last)) or "")
+    .. (r.zone and (" in " .. r.zone) or "")
+  if r.with and #r.with > 0 then
+    lines[3] = "ganks with " .. table.concat(r.with, ", ", 1, math.min(#r.with, 3))
+  end
+  return lines
+end
+
 local function unitResult(unit)
   if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return nil end
   local name = KOS.FullName(unit)
@@ -53,11 +70,15 @@ local function onTooltip(tooltip)
   local r = unitResult(unit)
   tip.found = r and true or false
   if r then
-    tooltip:AddLine(COLOR .. "KOS list: " .. KOS:DescribeListed(r) .. "|r")
+    -- The last argument turns word wrap on, so a long zone name or gang list wraps
+    -- inside the tooltip instead of making it as wide as the screen.
+    for _, line in ipairs(KOS:TooltipLines(r)) do
+      tooltip:AddLine(COLOR .. line .. "|r", 1, 1, 1, true)
+    end
     tooltip:Show()
   elseif UnitExists(unit) and UnitIsPlayer(unit) and KOS.IsEnemyFaction(unit) then
     -- Say so for enemies, so a missing line can't mean "addon not working".
-    tooltip:AddLine("|cff9d9d9dNot on KOS list|r")
+    tooltip:AddLine("|cff9d9d9dNot on KOS list|r", 1, 1, 1, true)
     tooltip:Show()
   end
 end

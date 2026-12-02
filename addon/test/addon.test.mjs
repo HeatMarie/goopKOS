@@ -49,7 +49,7 @@ const PRELUDE = `
   GameTooltip = {
     tooltipUnit = nil,
     GetUnit = function(self) return "x", self.tooltipUnit end,
-    AddLine = function(self, text) tooltipLines[#tooltipLines + 1] = text end,
+    AddLine = function(self, text, r, g, b, wrap) tooltipLines[#tooltipLines + 1] = text; tooltipWrap = wrap end,
     Show = function() end,
   }
   local hooks = {}
@@ -111,6 +111,7 @@ const UI_STUBS = `
     allFrames[#allFrames + 1] = f
     return f
   end
+  C_NamePlate = { GetNamePlateForUnit = function() return nil end, GetNamePlates = function() return {} end }
   UIParent = stub("frame")
   Minimap = stub("frame")
   UISpecialFrames = {}
@@ -177,7 +178,7 @@ function boot(opts = {}) {
   run(`GoopKOSDB = { incidents = {}, counter = 0 }; KOS = {}`);
   // Files get their own chunk each; they take (ADDON_NAME, KOS) as varargs.
   const files = opts.ui
-    ? ["Capture.lua", "RulesData.lua", "Engine.lua", "Rivalry.lua", "Season.lua", "Ledger.lua", "UI.lua", "Alerts.lua", "Hunt.lua", "Profile.lua", "Tooltip.lua", "Sync.lua", "Recent.lua", "Window.lua"]
+    ? ["Capture.lua", "RulesData.lua", "Engine.lua", "Rivalry.lua", "Season.lua", "Ledger.lua", "UI.lua", "Alerts.lua", "Hunt.lua", "Profile.lua", "Nameplates.lua", "Tooltip.lua", "Sync.lua", "Recent.lua", "Window.lua"]
     : ["Capture.lua", "RulesData.lua", "Engine.lua", "Rivalry.lua", "Season.lua", "Ledger.lua", "Tooltip.lua", "Sync.lua"];
   for (const f of files) {
     lua.lua_pushstring(L, to_luastring(src(f)));
@@ -274,8 +275,10 @@ test("tooltip: listed enemy gets a KOS line, unlisted enemy says so, friendlies 
   t.setUnit("mouseover", "Rezzer Rrectem");
   t.run(`GameTooltip.tooltipUnit = "mouseover"`);
   const lines = t.tooltip();
-  assert.equal(lines.length, 1);
-  assert.match(lines[0], /KOS list: score 0\/1, Pest, Most Wanted #1, worth \+5 \(1 report\)/);
+  assert.equal(lines.length, 2, "short lines, not one long one");
+  assert.match(lines[0], /KOS list: score 0\/1, Pest, Most Wanted #1/);
+  assert.match(lines[1], /worth \+5 \(1 report\)/);
+  for (const l of lines) assert.ok(l.length < 70, "each line is short: " + l);
 
   t.setUnit("mouseover", "Innocent Bystander", "Horde");
   assert.deepEqual(t.tooltip(), ["|cff9d9d9dNot on KOS list|r"]);
@@ -339,7 +342,7 @@ test("tooltip falls back to the mouseover unit when GetUnit gives none", () => {
   t.setUnit("mouseover", "Rezzer Rrectem");
   t.run(`GameTooltip.tooltipUnit = nil`);
   const lines = t.tooltip();
-  assert.equal(lines.length, 1);
+  assert.equal(lines.length, 2);
 });
 
 test("/kos debug reports and never adds anyone", () => {
@@ -736,7 +739,7 @@ test("settings: checkboxes flip the saved flags, and the effect is applied", () 
     local function find(text) for _, c in ipairs(checks) do if c.label.text:find(text, 1, true) then return c end end error("no checkbox: " .. text) end
 
     assert(GoopKOSDB.platesOff == nil and KOS.Option("platesOff"))
-    local plates = find("nameplates")
+    local plates = find("tag on the nameplates")
     refreshed = 0
     function KOS:RefreshNameplates() refreshed = refreshed + 1 end
     plates.scripts.OnClick(plates)
@@ -2736,4 +2739,199 @@ test("bounties tab: the ADDED notice appears only when you already have gold on 
     local plain = tab.addNotice.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     assert(plain:find("10g %+ 5s = 10g 5s"), plain)
     assert(textOnScreen("= 5s"), "the typed amount reads back")`);
+});
+
+test("alerts: anyone on the KOS list gets a 'KOS nearby' banner with a sound; Most Wanted stays louder; it can be turned off", () => {
+  const t = boot({ ui: true });
+  t.run(`
+    now = 1700000000
+    local function add(n, by, at) table.insert(GoopKOSDB.incidents, { clientId = n .. by .. at, name = n, kind = "killed_me", reportedBy = by, occurredAt = at, class = "ROGUE" }) end
+    -- seven enemies, so the board (top five) leaves two off it
+    for i = 1, 7 do for k = 1, (9 - i) do add("Enemy" .. i, "V" .. k, now - 100 - k) end end
+    KOS:ReindexIncidents(); KOS:BumpData()
+    played = {}
+    PlaySound = function(id) played[#played + 1] = id end
+    local A = KOS.Alerts
+
+    units.target = { name = "Enemy7", faction = "Horde" }
+    assert(KOS:EnemyInfo("Enemy7") and not KOS:EnemyInfo("Enemy7").onBoard, "not on the board")
+    assert(A.Spotted("target") == true, "but on the list: a banner")
+    assert(textOnScreen("KOS NEARBY") and textOnScreen("Enemy7"))
+    assert(#played == 1 and played[1] == A.lastSound, "and a sound")
+    local quiet = played[1]
+
+    A.Next()   -- let the first banner go
+    units.target = { name = "Enemy1", faction = "Horde" }
+    assert(A.Spotted("target") == true and textOnScreen("MOST WANTED"))
+    assert(#played == 2 and played[2] ~= quiet, "Most Wanted sounds different from a plain KOS banner")
+
+    -- the same person does not re-announce for two minutes
+    units.target = { name = "Enemy7", faction = "Horde" }
+    assert(A.Spotted("target") == false)
+
+    -- the new setting: off means only Most Wanted
+    now = now + 500
+    GoopKOSDB.alertsKosOff = true
+    assert(A.Spotted("target") == false, "plain KOS banners off")
+    units.target = { name = "Enemy1", faction = "Horde" }
+    assert(A.Spotted("target") == true, "Most Wanted still comes through")
+
+    -- sound off keeps the banner but not the noise
+    now = now + 500
+    GoopKOSDB.alertsKosOff = nil
+    GoopKOSDB.alertSoundOff = true
+    local before = #played
+    units.target = { name = "Enemy7", faction = "Horde" }
+    assert(A.Spotted("target") == true and #played == before, "silent")`);
+});
+
+test("/kos nearby explains why a banner did or did not come", () => {
+  const t = boot({ ui: true });
+  t.run(SEED);
+  const say = (setup) => { t.run(setup); t.clearPrinted(); t.slash("nearby"); return t.printed().join("|"); };
+  assert.match(say(`units.target = nil`), /nobody there/);
+  assert.match(say(`units.target = { name = "Nobody Known", faction = "Horde" }`), /not on your KOS list/);
+  assert.match(say(`units.target = { name = "Aaa", faction = "Alliance" }`), /not an enemy faction/);
+  assert.match(say(`units.target = { name = "Aaa", faction = "Horde" }`), /should raise a banner/);
+  t.run(`KOS.Alerts.Spotted("target")`);
+  assert.match(say(`units.target = { name = "Aaa", faction = "Horde" }`), /already got a banner/);
+  assert.match(say(`IsInInstance = function() return true, "pvp" end`), /instance or battleground/);
+  t.run(`IsInInstance = function() return false, "none" end; GoopKOSDB.alertsOff = true`);
+  assert.match(say(`units.target = { name = "Aaa", faction = "Horde" }`), /switched off/);
+});
+
+test("nearby: enemy nameplates are what lets 'close by' work; the addon says so once and can switch them on", () => {
+  const t = boot({ ui: true });
+  t.run(SEED);
+  t.run(`
+    cvars = { nameplateShowEnemies = "0" }
+    function GetCVar(k) return cvars[k] end
+    function SetCVar(k, v) cvars[k] = v end
+    function InCombatLockdown() return false end
+    assert(KOS.Alerts.EnemyPlatesOn() == false)`);
+  t.clearPrinted();
+  t.run(`units.target = nil`);
+  t.slash("nearby");
+  assert.match(t.printed().join("|"), /nameplates are OFF/);
+  t.clearPrinted();
+  t.slash("nearby on");
+  assert.match(t.printed().join("|"), /nameplates on/);
+  t.run(`assert(cvars.nameplateShowEnemies == "1" and KOS.Alerts.EnemyPlatesOn() == true)`);
+  t.run(`InCombatLockdown = function() return true end`);
+  t.clearPrinted();
+  t.slash("nearby off");
+  assert.match(t.printed().join("|"), /could not change/);
+  t.run(`assert(cvars.nameplateShowEnemies == "1", "not touched in combat")`);
+});
+
+test("settings: the enemy-nameplate box reads the game's own setting and switches it", () => {
+  const t = boot({ ui: true });
+  t.run(`
+    cvars = { nameplateShowEnemies = "0" }
+    function GetCVar(k) return cvars[k] end
+    function SetCVar(k, v) cvars[k] = v end
+    function InCombatLockdown() return false end
+    KOS:ToggleWindow("settings")
+    local checks = KOS.WindowTabs.settings.checks
+    local box
+    for _, c in ipairs(checks) do if c.label.text:find("enemy nameplates", 1, true) then box = c end end
+    assert(box, "the box exists")
+    assert(box.tick.shown == false, "off in the game: shown as off")
+    box.scripts.OnClick(box)
+    assert(cvars.nameplateShowEnemies == "1" and box.tick.shown == true, "ticking it turns the game setting on")
+    box.scripts.OnClick(box)
+    assert(cvars.nameplateShowEnemies == "0" and box.tick.shown == false)
+    -- and the [KOS] tag box says what it really is
+    local tag
+    for _, c in ipairs(checks) do if c.label.text:find("tag on the nameplates", 1, true) then tag = c end end
+    assert(tag, "renamed so it no longer looks like the game's nameplates")`);
+});
+
+test("nameplate badge: sits above the name by default, can be nudged and reset; a plate appearing makes a sound once in a while", () => {
+  const t = boot({ ui: true });
+  t.run(SEED);
+  t.run(`
+    local p = KOS.Alerts
+    played = {}
+    PlaySound = function(id) played[#played + 1] = id end
+    units.target = { name = "Aaa", faction = "Horde" }
+    assert(p.Chirp("target", 6) == true and #played == 1, "a sound when someone on the list shows up")
+    assert(p.Chirp("target", 6) == false, "not again inside 30 seconds")
+    now = now + 31
+    assert(p.Chirp("target", 6) == true)
+    -- a banner that just played already made the noise
+    now = now + 31
+    units.target = { name = "Ccc", faction = "Horde" }
+    p.Spotted("target")
+    local n = #played
+    assert(p.Chirp("target", 1) == false and #played == n, "no double sound")
+    GoopKOSDB.alertSoundOff = true
+    now = now + 500
+    units.target = { name = "Aaa", faction = "Horde" }
+    assert(p.Chirp("target", 6) == false, "sound off means silent")
+    IsInInstance = function() return true, "pvp" end
+    GoopKOSDB.alertSoundOff = nil
+    assert(p.Chirp("target", 6) == false, "quiet in instances")`);
+  t.clearPrinted();
+  t.slash("badge");
+  assert.match(t.printed().join("|"), /up, down, left, right/);
+  t.run(`
+    assert(KOS:MoveBadge("up") and GoopKOSDB.badgePos.y == 46, "default is 40, up is +6")
+    KOS:MoveBadge("left"); assert(GoopKOSDB.badgePos.x == -6)
+    KOS:MoveBadge("above"); assert(GoopKOSDB.badgePos.point == "BOTTOM" and GoopKOSDB.badgePos.rel == "TOP")
+    KOS:MoveBadge("below"); assert(GoopKOSDB.badgePos.point == "TOP" and GoopKOSDB.badgePos.rel == "BOTTOM")
+    KOS:MoveBadge("reset"); assert(GoopKOSDB.badgePos == nil)
+    assert(KOS:MoveBadge("sideways") == nil)`);
+});
+
+test("nearby far: raise the nameplate distance, remember the old one, put it back; the box reads the game's value", () => {
+  const t = boot({ ui: true });
+  t.run(`
+    cvars = { nameplateMaxDistance = "41" }
+    function GetCVar(k) return cvars[k] end
+    function SetCVar(k, v) cvars[k] = tostring(v) end
+    function InCombatLockdown() return false end
+    assert(KOS.Alerts.PlateDistance() == 41)`);
+  t.clearPrinted();
+  t.slash("nearby far");
+  assert.match(t.printed().join("|"), /out to 60 yards/);
+  t.run(`assert(cvars.nameplateMaxDistance == "60" and GoopKOSDB.plateDistanceWas == 41)`);
+  t.slash("nearby near");
+  t.run(`assert(cvars.nameplateMaxDistance == "41" and GoopKOSDB.plateDistanceWas == nil)`);
+  // a game that caps it lower says so
+  t.run(`function SetCVar(k, v) cvars[k] = "50" end`);
+  t.clearPrinted();
+  t.slash("nearby far");
+  assert.match(t.printed().join("|"), /50 yards.*would not go higher/);
+  // the settings box
+  t.run(`
+    function SetCVar(k, v) cvars[k] = tostring(v) end
+    cvars.nameplateMaxDistance = "41"
+    KOS:ToggleWindow("settings")
+    local box
+    for _, c in ipairs(KOS.WindowTabs.settings.checks) do if c.label.text:find("farther away", 1, true) then box = c end end
+    assert(box and box.tick.shown == false)
+    box.scripts.OnClick(box)
+    assert(cvars.nameplateMaxDistance == "60" and box.tick.shown == true)
+    box.scripts.OnClick(box)
+    assert(cvars.nameplateMaxDistance == "41" and box.tick.shown == false)
+    InCombatLockdown = function() return true end
+    assert(KOS.Alerts.SetFarPlates(true) == nil, "not in combat")`);
+});
+
+test("tooltip: every line asks for word wrap so it never stretches across the screen", () => {
+  const t = boot();
+  t.addIncident("Rezzer Rrectem");
+  t.setUnit("mouseover", "Rezzer Rrectem");
+  t.run(`GameTooltip.tooltipUnit = "mouseover"; tooltipWrap = nil`);
+  t.tooltip();
+  t.run(`assert(tooltipWrap == true, "wrap is on")`);
+  t.setUnit("mouseover", "Innocent Bystander", "Horde");
+  t.run(`tooltipWrap = nil`);
+  t.tooltip();
+  t.run(`assert(tooltipWrap == true, "and on the 'not on the list' line")`);
+  t.run(`
+    local lines = KOS:TooltipLines({ count = 3, back = 0, bounty = 6, onBoard = true, boardRank = 1, threatTier = "Menace",
+      last = now - 100, zone = "A Very Long Zone Name Indeed", with = { "Alphaone", "Betatwo", "Gammathree", "Deltafour" } })
+    assert(#lines == 3 and lines[3] == "ganks with Alphaone, Betatwo, Gammathree", lines[3])`);
 });

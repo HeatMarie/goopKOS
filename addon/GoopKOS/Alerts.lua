@@ -2,7 +2,8 @@ local ADDON_NAME, KOS = ...
 
 -- The game talking back. A banner (and a sound) drops from the top of the screen
 -- when something happens that matters to the bounty game:
---   a Most Wanted enemy shows up near you (nameplate, target, mouseover)
+--   a Most Wanted enemy shows up near you (nameplate, target, mouseover); anyone
+--   else on the KOS list gets a calmer "KOS nearby" banner
 --   you claim a bounty
 --   you collect gold pledges, or owe some
 --   a friend puts gold on someone
@@ -31,11 +32,18 @@ local frame, queue, shownFor = nil, {}, 0
 local function on() return not (GoopKOSDB and GoopKOSDB.alertsOff) end
 local function soundOn() return not (GoopKOSDB and GoopKOSDB.alertSoundOff) end
 
+-- Three sounds: a level-up chime for money, the raid warning for somebody
+-- dangerous, a lighter map ping for news (including "KOS nearby").
 local function ping(kind)
   if not soundOn() or not PlaySound then return end
   local ids = SOUNDKIT or {}
+  local id
+  if kind == "win" then id = ids.LEVELUP or 888
+  elseif kind == "alert" then id = ids.RAID_WARNING or 8959
+  else id = ids.MAP_PING or 3175 end
+  A.lastSound = id
   -- pcall: if the id means nothing on this client, silence beats an error
-  pcall(PlaySound, kind == "win" and (ids.LEVELUP or 888) or (ids.RAID_WARNING or 8959))
+  pcall(PlaySound, id)
 end
 
 local function build()
@@ -130,18 +138,135 @@ function A.Spotted(unit)
   local name = KOS.FullName(unit)
   if not name or (issecretvalue and issecretvalue(name)) then return false end
   local e = KOS:EnemyInfo(name)
-  if not e or not e.onBoard then return false end
+  if not e or e.theirs == 0 then return false end          -- not on the list
+  if not e.onBoard and not KOS.Option("alertsKosOff") then return false end
 
   local k, t = name:lower(), time()
   if lastAlert[k] and t - lastAlert[k] < COOLDOWN then return false end
   lastAlert[k] = t
 
   local pool = KOS.Ledger and KOS.Ledger.PoolFor(name)
-  KOS.Toast("MOST WANTED  #" .. e.boardRank,
-    name .. "    +" .. e.bounty .. " pts" .. (pool and ("    " .. KOS.Ledger.Money(pool.total) .. " in gold") or ""),
-    "alert")
+  if e.onBoard then
+    KOS.Toast("MOST WANTED  #" .. e.boardRank,
+      name .. "    +" .. e.bounty .. " pts" .. (pool and ("    " .. KOS.Ledger.Money(pool.total) .. " in gold") or ""),
+      "alert")
+  else
+    -- Anyone else on the KOS list: a calmer banner, same idea.
+    KOS.Toast("KOS NEARBY",
+      name .. "    " .. KOS.ScoreText(e.ours, e.theirs) .. " us/them"
+        .. (e.threatTier and ("    " .. e.threatTier) or "")
+        .. (pool and ("    " .. KOS.Ledger.Money(pool.total) .. " in gold") or ""),
+      "info")
+  end
   return true
 end
+
+-- ===================================================================
+-- Close, not just targeted
+-- ===================================================================
+-- An addon cannot list "everyone near me". The game only hands us a unit when it
+-- is targeted, under the mouse, or has a NAMEPLATE. So "close by" works exactly
+-- as far as enemy nameplates do: with them off, only targeting or hovering finds
+-- someone. The CVar below is the game's own "show enemy nameplates" switch (the V key).
+
+--- Are enemy nameplates on? true, false, or nil when the client will not say.
+function A.EnemyPlatesOn()
+  if not GetCVar then return nil end
+  local ok, v = pcall(GetCVar, "nameplateShowEnemies")
+  if not ok or v == nil then return nil end
+  return v == "1"
+end
+
+--- Switch them on or off. Returns true when it was done (not in combat).
+function A.SetEnemyPlates(on)
+  if not SetCVar then return false end
+  if InCombatLockdown and InCombatLockdown() then return false end
+  return (pcall(SetCVar, "nameplateShowEnemies", on and "1" or "0"))
+end
+
+-- A plate appearing makes a short sound of its own, at most every 30 seconds per
+-- person, and never on top of a banner that just played one.
+local lastChirp = {}
+local CHIRP_EVERY = 30
+
+--- Called when a [KOS] badge first appears on a plate. Returns true when it sounded.
+function A.Chirp(unit, worth)
+  if not soundOn() or not unit or not UnitExists(unit) then return false end
+  if IsInInstance and IsInInstance() then return false end
+  local name = KOS.FullName(unit)
+  if not name or (issecretvalue and issecretvalue(name)) then return false end
+  local k, t = name:lower(), time()
+  if lastAlert[k] and t - lastAlert[k] <= 2 then return false end      -- the banner already made noise
+  if lastChirp[k] and t - lastChirp[k] < CHIRP_EVERY then return false end
+  lastChirp[k] = t
+  ping((worth and worth >= 2) and "alert" or "info")
+  return true
+end
+
+--- How far away nameplates are drawn, in yards (the game's own setting), or nil.
+function A.PlateDistance()
+  if not GetCVar then return nil end
+  local ok, v = pcall(GetCVar, "nameplateMaxDistance")
+  return ok and tonumber(v) or nil
+end
+
+local FAR = 60
+
+--- Draw nameplates from farther away, or put the old distance back. Remembers what
+--- it was. Returns the distance the game now reports (it may refuse a high one),
+--- or nil when it could not be changed (combat).
+function A.SetFarPlates(on)
+  if not SetCVar or (InCombatLockdown and InCombatLockdown()) then return nil end
+  local now = A.PlateDistance()
+  if on then
+    if now and now < FAR then GoopKOSDB.plateDistanceWas = now end
+    pcall(SetCVar, "nameplateMaxDistance", FAR)
+  else
+    pcall(SetCVar, "nameplateMaxDistance", GoopKOSDB.plateDistanceWas or 41)
+    GoopKOSDB.plateDistanceWas = nil
+  end
+  return A.PlateDistance()
+end
+
+--- Why a banner did or did not come for this unit, in words (for /kos nearby).
+function A.Explain(unit)
+  if not on() then return "pop-up banners are switched off in Settings" end
+  if not unit or not UnitExists(unit) then
+    return "there is nobody there: target or mouse over an enemy player first"
+      .. (A.EnemyPlatesOn() == false and ". Enemy nameplates are OFF, so someone merely close by is invisible to the addon. /kos nearby on turns them on" or "")
+  end
+  if not UnitIsPlayer(unit) then return "that is not a player" end
+  if not KOS.IsEnemyFaction(unit) then
+    return "that player is not an enemy faction (you are " .. tostring(UnitFactionGroup("player"))
+      .. ", they are " .. tostring(UnitFactionGroup(unit)) .. ")"
+  end
+  if IsInInstance and IsInInstance() then return "you are in an instance or battleground: banners stay quiet there" end
+  local name = KOS.FullName(unit)
+  if not name or (issecretvalue and issecretvalue(name)) then return "the game is hiding that player's name right now (secret value)" end
+  local e = KOS:EnemyInfo(name)
+  if not e or e.theirs == 0 then return name .. " is not on your KOS list" end
+  if not e.onBoard and not KOS.Option("alertsKosOff") then return name .. " is on the list but the 'anyone on the KOS list' banner is off in Settings" end
+  local k = name:lower()
+  if lastAlert[k] and time() - lastAlert[k] < COOLDOWN then
+    return name .. " already got a banner " .. (time() - lastAlert[k]) .. "s ago (it waits " .. COOLDOWN .. "s before the next one)"
+  end
+  return name .. " should raise a banner now" .. (soundOn() and "" or " (sound is off in Settings)")
+    .. (A.EnemyPlatesOn() == false and ". Note: enemy nameplates are OFF, so this only works when you target or hover. /kos nearby on turns them on" or "")
+end
+
+-- A one-time nudge: without enemy nameplates the banner only fires for a target.
+local tipFrame = CreateFrame("Frame")
+tipFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+tipFrame:SetScript("OnEvent", function()
+  tipFrame:UnregisterAllEvents()
+  if not (C_Timer and C_Timer.After) then return end
+  C_Timer.After(8, function()
+    if not on() or GoopKOSDB.platesTipSeen or A.EnemyPlatesOn() ~= false then return end
+    GoopKOSDB.platesTipSeen = true
+    KOS.Say("enemy nameplates are off, so the KOS nearby banner only fires when you target or hover someone. "
+      .. "Type /kos nearby on to turn enemy nameplates on (or press V).")
+  end)
+end)
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("NAME_PLATE_UNIT_ADDED")

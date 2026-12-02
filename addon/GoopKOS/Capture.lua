@@ -527,6 +527,35 @@ SlashCmdList.GOOPKOS = function(msg)
   if KOS.Hunt and KOS.Hunt.Slash(msg) then return end   -- /kos hunt ...
   if KOS.Profile and KOS.Profile.Slash(msg) then return end   -- /kos profile ...
 
+  -- /kos nearby: say why the "KOS nearby" banner did or did not show for your target.
+  if msg == "nearby on" or msg == "nearby off" then
+    local want = (msg == "nearby on")
+    if KOS.Alerts.SetEnemyPlates(want) then
+      say("enemy nameplates " .. (want and "on: anyone on the list who comes close now raises a banner." or "off."))
+    else
+      say("could not change the nameplate setting (are you in combat?). Press V, or try again.")
+    end
+    return
+  end
+  if msg == "nearby far" or msg == "nearby near" then
+    local want = (msg == "nearby far")
+    local got = KOS.Alerts.SetFarPlates(want)
+    if not got then
+      say("could not change it (are you in combat?). Try again out of combat.")
+    elseif want then
+      say("nameplates now draw out to " .. got .. " yards." .. (got < 60 and " (The game would not go higher.)" or "")
+        .. " Enemy nameplates must be on too: /kos nearby on")
+    else
+      say("nameplate distance back to " .. got .. " yards.")
+    end
+    return
+  end
+  if msg == "nearby" then
+    local unit = UnitExists("target") and "target" or (UnitExists("mouseover") and "mouseover" or nil)
+    say(KOS.Alerts and KOS.Alerts.Explain(unit) or "alerts are not loaded")
+    return
+  end
+
   if msg == "recent" then
     KOS:ShowRecent("ganked")
     return
@@ -654,6 +683,18 @@ SlashCmdList.GOOPKOS = function(msg)
       .. " | menu entries built: " .. tostring(KOS.menuBuilt or 0))
     local n = UnitExists("target") and KOS.FullName("target") or nil
     say("target: " .. tostring(n) .. " | on list: " .. tostring(n and KOS:Lookup(n) ~= nil))
+    return
+  end
+
+  -- /kos badge up|down|left|right|above|below|reset: move the [KOS] tag on plates.
+  local badgeWord = msg:match("^badge%s+(%a+)$")
+  if badgeWord then
+    local said = KOS.MoveBadge and KOS:MoveBadge(badgeWord)
+    say(said or "badge: up, down, left, right, above, below or reset.")
+    return
+  end
+  if msg == "badge" then
+    say("badge: up, down, left, right, above, below or reset. Example: /kos badge above")
     return
   end
 

@@ -104,12 +104,28 @@ end
 local function updateMinimap() if KOS.UpdateMinimapButton then KOS:UpdateMinimapButton() end end
 
 local OPTIONS = {
-  { key = "platesOff", label = "Show the [KOS] badge over enemy nameplates",
+  -- The game's own switch first: without it, nothing nearby is seen unless targeted.
+  { key = "enemyPlates", label = "Show the game's enemy nameplates (needed to spot enemies who are just close by)",
+    get = function() return KOS.Alerts and KOS.Alerts.EnemyPlatesOn() == true end,
+    set = function(on)
+      if not (KOS.Alerts and KOS.Alerts.SetEnemyPlates(on)) then
+        KOS.Say("could not change the nameplate setting (are you in combat?). Press V, or try again.")
+      end
+    end },
+  { key = "farPlates", label = "See enemies from farther away (nameplates out to 60 yards, not about 40)",
+    get = function() local d = KOS.Alerts and KOS.Alerts.PlateDistance(); return d ~= nil and d >= 60 end,
+    set = function(on)
+      if not (KOS.Alerts and KOS.Alerts.SetFarPlates(on)) then
+        KOS.Say("could not change the nameplate distance (are you in combat?). Try again out of combat.")
+      end
+    end },
+  { key = "platesOff", label = "Put a [KOS] tag on the nameplates of people on the list (nameplates must be on)",
     apply = function() if KOS.RefreshNameplates then KOS:RefreshNameplates() end end },
   { key = "deathWindowOff", label = "Open \"Who killed you?\" when I die" },
   { key = "alertsOff", label = "Pop-up banners: Most Wanted nearby, bounty claimed, gold" },
   { key = "huntOff", label = "Show the Hunt tracker while a hunt is on",
     apply = function() if KOS.Hunt then KOS.Hunt.Refresh() end end },
+  { key = "alertsKosOff", label = "Banner when anyone on the KOS list is nearby (not only Most Wanted)" },
   { key = "alertSoundOff", label = "Sound with the banners" },
   { key = "revengeOff", label = "Ask \"Revenge?\" when someone on the list dies near me" },
   { key = "friendChatOff", label = "Chat lines when a friend logs someone" },
@@ -1042,8 +1058,8 @@ local function buildSettings(f)
 
   for i, o in ipairs(OPTIONS) do
     local cb = UI.Check(f, o.label,
-      function() return KOS.Option(o.key) end,
-      function(on) setOption(o, on) end)
+      function() if o.get then return o.get() end return KOS.Option(o.key) end,
+      function(on) if o.set then o.set(on) else setOption(o, on) end end)
     cb:SetWidth(BODY_W - 8)
     cb:SetPoint("TOPLEFT", 4, -20 - (i - 1) * 26)
     t.checks[i] = cb

@@ -15,9 +15,23 @@ local ADDON_NAME, KOS = ...
 -- in our own table, keyed by plate.
 
 local BADGE_TEXT = "[KOS]"
-local BADGE_SIZE = 14
-local BADGE_Y    = 4     -- raise this if the badge sits on top of the name
+local BADGE_SIZE = 16
 local COLOR      = { 1.0, 0.48, 0.09 }
+
+-- Where the badge sits: just above the name, where you are already looking. Plates
+-- differ a lot (the default one, EllesmereUI, Plater...), so /kos badge nudges it.
+local DEFAULT_POS = { point = "BOTTOM", rel = "TOP", x = 0, y = 40 }
+local PRESETS = {
+  below = { point = "TOP", rel = "BOTTOM", x = 0, y = -2 },
+  above = { point = "BOTTOM", rel = "TOP", x = 0, y = 40 },
+}
+local STEP = 6
+
+local function pos()
+  local p = GoopKOSDB and GoopKOSDB.badgePos
+  if type(p) == "table" and p.point and p.rel then return p end
+  return DEFAULT_POS
+end
 
 local names  = {}
 local badges = setmetatable({}, { __mode = "k" })
@@ -31,19 +45,45 @@ local function badgeFor(plate)
 
   local badge = CreateFrame("Frame", nil, plate)
   badge:SetSize(1, 1)
-  badge:SetPoint("BOTTOM", plate, "TOP", 0, BADGE_Y)
+  local p = pos()
+  badge:SetPoint(p.point, plate, p.rel, p.x or 0, p.y or 0)
   badge:SetFrameLevel(plate:GetFrameLevel() + 100)
 
   local text = badge:CreateFontString(nil, "OVERLAY")
   text:SetFont(STANDARD_TEXT_FONT, BADGE_SIZE, "OUTLINE")
   text:SetTextColor(COLOR[1], COLOR[2], COLOR[3])
   text:SetText(BADGE_TEXT)
-  text:SetPoint("BOTTOM")
+  text:SetPoint("CENTER")
   badge.text = text   -- our own frame, so it is safe to keep fields on it
 
   badge:Hide()
   badges[plate] = badge
   return badge
+end
+
+--- Move every badge to the saved position (after /kos badge ...).
+local function replaceAll()
+  local p = pos()
+  for plate, badge in pairs(badges) do
+    badge:ClearAllPoints()
+    badge:SetPoint(p.point, plate, p.rel, p.x or 0, p.y or 0)
+  end
+end
+
+--- /kos badge up|down|left|right|above|below|reset. Returns a sentence for chat.
+function KOS:MoveBadge(what)
+  local cur = pos()
+  local p = { point = cur.point, rel = cur.rel, x = cur.x or 0, y = cur.y or 0 }
+  if what == "reset" then p = nil
+  elseif PRESETS[what] then p = { point = PRESETS[what].point, rel = PRESETS[what].rel, x = PRESETS[what].x, y = PRESETS[what].y }
+  elseif what == "up" then p.y = p.y + STEP
+  elseif what == "down" then p.y = p.y - STEP
+  elseif what == "left" then p.x = p.x - STEP
+  elseif what == "right" then p.x = p.x + STEP
+  else return nil end
+  GoopKOSDB.badgePos = p
+  replaceAll()
+  return what == "reset" and "badge back to the default spot (above the name)." or "badge moved."
 end
 
 function KOS:IsOnList(unit)
@@ -61,7 +101,11 @@ function KOS:DecorateNameplate(unit)
   local worth = KOS:IsOnList(unit)
   -- A fat bounty shows on the plate: [KOS +4].
   badge.text:SetText((worth and worth >= 2) and (BADGE_TEXT:sub(1, -2) .. " +" .. worth .. "]") or BADGE_TEXT)
+  local wasShown = badge:IsShown()
   badge:SetShown(worth and true or false)
+  -- Somebody on the list just walked into range: a short sound, even if the banner
+  -- is resting. (The banner brings its own sound when it fires.)
+  if worth and not wasShown and KOS.Alerts and KOS.Alerts.Chirp then KOS.Alerts.Chirp(unit, worth) end
 end
 
 function KOS:RefreshNameplates()

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-01. Addon version **0.10.0**. Branch `main`, last commit
+Last updated: 2026-12-01. Addon version **0.10.8**. Branch `main`, last commit
 `c2347ff`. **Everything below is uncommitted.**
 
 Start here, then [questions.md](questions.md) (what is open), [roadmap.md](roadmap.md)
@@ -70,6 +70,10 @@ Start here, then [questions.md](questions.md) (what is open), [roadmap.md](roadm
    (now and best), hunts finished, best payback, favorite target, killed most by, characters.
 13. **"Season" is now "month" everywhere players see it (0.9.9):** "This month", "DECEMBER 2026", "pts this month". The code and saved data still say season. The profile has THIS MONTH (calendar) and LAST 30 DAYS (rolling).
 15. **Pledges add up (0.10.0):** pledging again on someone you already have gold on ADDS to your pledge (sum, longer time wins, until-killed beats a timer); the Bounties bar says "You already have X. ADDED to it: X + Y = Z" only when you do. Coins are coloured (gold, silver, copper) in the window. The pledge area has no box.
+16. **KOS nearby (0.10.1):** anyone on the list (not just Most Wanted) raises a cyan "KOS NEARBY" banner with a lighter map-ping sound when they show up on a nameplate, target or mouseover; Most Wanted keeps the pink banner and the raid-warning sound. Settings: "Banner when anyone on the KOS list is nearby" (off = Most Wanted only). Two minutes between repeats per person; quiet in instances.
+17. **"Close by" needs enemy nameplates (0.10.2):** the game only hands addons a unit when it is targeted, hovered or has a nameplate; with enemy nameplates off (the V key) only targeting works. `/kos nearby` explains why a banner did or did not fire; `/kos nearby on|off` sets the game's enemy-nameplate setting; a one-time chat tip says so at login.
+18. **Nameplate badge (0.10.4):** the [KOS] tag sits above the name (40px up; first it was on the name, then below the bar, which was hard to see). `/kos badge up|down|left|right|above|below|reset` moves it. A plate with someone on the list appearing plays a short sound (30 s per person, not on top of a banner). Open idea: tell the crew when anyone on the list is seen, so people without nameplates in range still hear about it.
+19. **Farther nameplates (0.10.5):** `/kos nearby far` draws nameplates out to 60 yards (`nameplateMaxDistance`, remembers the old value; `near` puts it back); Settings has a box that reads the game value. The game may cap it lower; the addon reports what it accepted.
 14. **Docs** (this folder).
 11. **Tests: 174 pass** (`pnpm test`): addon logic and UI against stubs, engine
    unit tests with hand-worked numbers, golden vectors for both engines, rules
@@ -95,7 +99,7 @@ its test (replaced by threat.ts and tests).
 - [ ] **Deploy to Vercel** *after* `db:apply`, so the site/API/Discord use the new
   engine and accept the new fields.
 - [ ] **Commit/push** when happy.
-- [ ] **Try it in game** (restart WoW; files already copied; `/kos version` = 0.10.0).
+- [ ] **Try it in game** (restart WoW; files already copied; `/kos version` = 0.10.8).
   What to look at: `/kos open`, the Hit List columns, `/kos death` with the tag
   buttons, and the numbers. The UI is only tested against stub frames.
 - [ ] **Answer the follow-ups** in questions.md (N1 to N7) when convenient.
