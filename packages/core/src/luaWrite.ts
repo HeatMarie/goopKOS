@@ -41,6 +41,11 @@ function luaIncident(i: Incident): string {
   if (i.level !== null) fields.push(`level = ${luaInt(i.level)}`);
   if (i.zone) fields.push(`zone = ${luaString(i.zone)}`);
   if (i.note) fields.push(`note = ${luaString(i.note)}`);
+  if (i.deathId) fields.push(`deathId = ${luaString(i.deathId)}`);
+  if (i.flags > 0) fields.push(`flags = ${luaInt(i.flags)}`);
+  if (i.hp !== null) fields.push(`hp = ${luaInt(i.hp)}`);
+  if (i.dead !== null) fields.push(`dead = ${luaInt(i.dead)}`);
+  if (i.account) fields.push(`account = ${luaString(i.account)}`);
   return `    { ${fields.join(", ")} },`;
 }
 

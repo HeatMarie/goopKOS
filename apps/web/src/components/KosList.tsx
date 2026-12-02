@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Scoreboard, Target } from "@goopkos/core";
+import type { Target } from "@goopkos/core";
+import type { Scoreboard } from "@/lib/payback";
 import { classColor, className } from "@/lib/classes";
 import { AddTarget, RemoveTarget } from "@/components/AddTarget";
 import { GetAddon } from "@/components/GetAddon";
@@ -18,6 +19,54 @@ const FILTERS: { id: Filter; label: string }[] = [
 function when(iso: string | null): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+const THREAT_COLOR: Record<string, string> = { Pest: "var(--dim)", Menace: "#e6c84a", Terror: "var(--accent-3)", Scourge: "#ff3b5c" };
+const HATED_COLOR: Record<string, string> = { Disliked: "var(--text-3)", Despised: "#d080ff", Loathed: "#ff6bd6", Archenemy: "var(--accent)" };
+
+/** 14 for a big value, 2.5 for a small one. */
+function num(v: number): string {
+  return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+}
+
+/** "14 Terror" in the tier's colour, or a dash once they have faded away. */
+function Tier({ value, tier, colors }: { value: number; tier: string | null; colors: Record<string, string> }) {
+  if (!tier) return <span style={{ color: "var(--dim)" }}>—</span>;
+  return (
+    <span style={{ color: colors[tier] ?? "var(--text-2)", fontFamily: "var(--mono)", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
+      {num(value)} <span style={{ fontWeight: 500, opacity: 0.85 }}>{tier}</span>
+    </span>
+  );
+}
+
+/** "Camped us 3 times, longest 38m". */
+function CampLine({ camps }: { camps: Target["camps"] }) {
+  if (camps.count === 0) return null;
+  const mins = Math.floor(camps.longestSeconds / 60);
+  return (
+    <span
+      title="Several kills close together, or we were camped and tagged it"
+      style={{ fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--accent)", whiteSpace: "nowrap" }}
+    >
+      ⛺ camped us {camps.count}×{mins > 0 ? `, longest ${mins}m` : ""}
+    </span>
+  );
+}
+
+/** "Ganks with A, B": others who were logged in the same deaths as this one. */
+function GangLine({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <span
+      title="Logged together in the same death, so they run together"
+      style={{
+        fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--accent-3)",
+        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+      }}
+    >
+      ⚔ with {names.join(", ")}
+    </span>
+  );
 }
 
 export function KosList({ targets, board }: { targets: Target[]; board: Scoreboard | null }) {
@@ -45,10 +94,11 @@ export function KosList({ targets, board }: { targets: Target[]; board: Scoreboa
     });
   }, [targets, query, filter]);
 
-  const wanted = useMemo(
-    () => [...targets].sort((a, b) => b.bounty - a.bounty || b.theirs - a.theirs).slice(0, 3),
-    [targets],
-  );
+  // The Most Wanted board, in the same order as in the game (the list is already sorted that way).
+  const wanted = useMemo(() => {
+    const board = targets.filter((t) => t.onBoard);
+    return (board.length > 0 ? board : targets).slice(0, 3);
+  }, [targets]);
 
   const rankColor = ["var(--accent)", "var(--accent-2)", "var(--accent-3)"];
 
@@ -191,6 +241,12 @@ export function KosList({ targets, board }: { targets: Target[]; board: Scoreboa
                   }} />
                   {className(t.class)}{t.level ? ` · ${t.level}` : ""}
                 </span>
+                <GangLine names={t.ganksWith} />
+                <CampLine camps={t.camps} />
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                <span title="Threat: rises with their offenses and fades with time"><Tier value={t.threat} tier={t.threatTier} colors={THREAT_COLOR} /></span>
+                <span title="Hated: how many of us they have wronged"><Tier value={t.hated} tier={t.hatedTier} colors={HATED_COLOR} /></span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <span title="Our kills on them / their kills on us" style={{
@@ -265,42 +321,41 @@ export function KosList({ targets, board }: { targets: Target[]; board: Scoreboa
         <table className="kos-table">
           <thead>
             <tr style={{ borderBottom: "1px solid var(--line)" }}>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 20px", whiteSpace: "nowrap" }}>Target</th>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px" }}>Lvl</th>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px", whiteSpace: "nowrap" }}>Last seen</th>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px" }}>Score</th>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px", whiteSpace: "nowrap" }} title="Points for getting them back">Bounty</th>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 16px" }}>Why they are on here</th>
-              <th scope="col" className="micro" style={{ textAlign: "left", padding: "14px 20px", whiteSpace: "nowrap" }}>Added</th>
-              <th scope="col" style={{ padding: "14px 20px 14px 0" }}><span className="sr">Remove</span></th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "12px 12px 12px 16px", whiteSpace: "nowrap" }}>Target</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "12px" }}>Last seen</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "12px" }}>Score</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "12px", whiteSpace: "nowrap" }} title="Threat rises with their offenses, fades with time, halves when they are collected. Hated is how many of us they have wronged">Threat / Hated</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "12px", whiteSpace: "nowrap" }} title="The top five by Threat carry a bounty. Anyone else pays a flat amount">Bounty</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "12px" }}>Why they are on here</th>
+              <th scope="col" className="micro" style={{ textAlign: "left", padding: "12px", whiteSpace: "nowrap" }}>Added</th>
+              <th scope="col" style={{ padding: "12px 16px 12px 0" }}><span className="sr">Remove</span></th>
             </tr>
           </thead>
           <tbody>
             {rows.map((t) => (
               <tr key={t.id} style={{ borderBottom: "1px solid var(--line-soft)" }}>
-                <td className="c-target" style={{ padding: "15px 20px", minWidth: 190 }}>
+                <td className="c-target" style={{ padding: "13px 12px 13px 16px", minWidth: 150 }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <span style={{ fontFamily: "var(--display)", fontSize: 15, fontWeight: 600 }}>
                       {t.name}
                     </span>
                     <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--text-3)" }}>
                       <span style={{ width: 7, height: 7, borderRadius: "50%", background: classColor(t.class), flex: "0 0 auto" }} />
-                      {className(t.class)}
+                      {className(t.class)}{t.level ? ` · ${t.level}` : ""}
                     </span>
+                    <GangLine names={t.ganksWith} />
+                    <CampLine camps={t.camps} />
                   </div>
                 </td>
-                <td className="c-lvl" data-label="Lvl" style={{ padding: "15px 16px", fontFamily: "var(--mono)", fontSize: 14, color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
-                  {t.level ?? "—"}
-                </td>
-                <td className="c-zone" data-label="Seen" style={{ padding: "15px 16px", fontSize: 13.5, color: "var(--text-2)", whiteSpace: "nowrap" }}>
+                <td className="c-zone" data-label="Seen" style={{ padding: "13px 12px", fontSize: 13, color: "var(--text-2)", maxWidth: 130, lineHeight: 1.35 }}>
                   {t.lastZone ?? "—"}
                 </td>
-                <td className="c-kills" data-label="Score" style={{ padding: "15px 16px", minWidth: 104 }}>
+                <td className="c-kills" data-label="Score" style={{ padding: "13px 12px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
                     <span title="Our kills on them / their kills on us" style={{ fontFamily: "var(--mono)", fontSize: 14, fontWeight: 600, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                       {t.revenge}<span style={{ color: "var(--dim)" }}>/</span>{t.theirs}
                     </span>
-                    <span style={{ display: "block", width: 56, height: 4, borderRadius: 2, background: "var(--track)", overflow: "hidden" }}>
+                    <span style={{ display: "block", width: 40, height: 4, borderRadius: 2, background: "var(--track)", overflow: "hidden" }}>
                       <span style={{
                         display: "block", height: "100%",
                         width: `${Math.round((t.theirs / maxKills) * 100)}%`,
@@ -318,13 +373,20 @@ export function KosList({ targets, board }: { targets: Target[]; board: Scoreboa
                     </div>
                   )}
                 </td>
-                <td className="c-bounty" data-label="Bounty" style={{ padding: "15px 16px", fontFamily: "var(--mono)", fontSize: 14, fontWeight: 600, color: t.bounty > 1 ? "var(--accent-3)" : "var(--dim)", whiteSpace: "nowrap" }}>
-                  +{t.bounty}
+                <td className="c-threat" data-label="Threat" style={{ padding: "13px 12px", whiteSpace: "nowrap" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span title="Threat"><Tier value={t.threat} tier={t.threatTier} colors={THREAT_COLOR} /></span>
+                    <span title="Hated"><Tier value={t.hated} tier={t.hatedTier} colors={HATED_COLOR} /></span>
+                  </div>
                 </td>
-                <td className="c-note" style={{ padding: "15px 16px", fontSize: 13.5, color: "var(--text-2)", lineHeight: 1.5, minWidth: 300 }}>
+                <td className="c-bounty" data-label="Bounty" style={{ padding: "13px 12px", fontFamily: "var(--mono)", fontSize: 14, fontWeight: 600, color: t.onBoard ? "var(--accent-3)" : "var(--dim)", whiteSpace: "nowrap" }}
+                  title={t.onBoard ? `Most Wanted #${t.boardRank}` : "No bounty: pays the flat amount"}>
+                  {t.onBoard ? `+${t.bounty}` : "—"}
+                </td>
+                <td className="c-note" style={{ padding: "13px 12px", fontSize: 13, color: "var(--text-2)", lineHeight: 1.45, minWidth: 170 }}>
                   {t.lastNote ?? <span style={{ color: "var(--dim)" }}>No reason recorded</span>}
                 </td>
-                <td className="c-added" style={{ padding: "15px 20px", whiteSpace: "nowrap" }}>
+                <td className="c-added" style={{ padding: "13px 12px", whiteSpace: "nowrap" }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <span style={{ fontSize: 12.5, color: "var(--text-2)" }}>{t.lastReportedBy ?? "—"}</span>
                     <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)" }}>
@@ -332,7 +394,7 @@ export function KosList({ targets, board }: { targets: Target[]; board: Scoreboa
                     </span>
                   </div>
                 </td>
-                <td className="c-remove" style={{ padding: "15px 20px 15px 0", textAlign: "right" }}>
+                <td className="c-remove" style={{ padding: "13px 16px 13px 0", textAlign: "right" }}>
                   <RemoveTarget id={t.id} name={t.name} />
                 </td>
               </tr>

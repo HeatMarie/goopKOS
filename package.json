@@ -8,8 +8,11 @@
     "watch": "pnpm --filter @goopkos/watcher start",
     "typecheck": "tsc -b --pretty",
     "addon:zip": "node scripts/addon-zip.mjs",
-    "test": "node --test addon/test/addon.test.mjs packages/core/test/rivalry.test.mjs",
-    "helper:build": "node scripts/build-helper.mjs"
+    "test": "node --experimental-strip-types --test addon/test/addon.test.mjs packages/core/test/threat.test.mjs packages/core/test/golden.test.mjs packages/core/test/incident.test.mjs packages/core/test/account.test.mjs",
+    "helper:build": "node scripts/build-helper.mjs",
+    "db:apply": "node scripts/db-apply.mjs",
+    "rules:gen": "node scripts/gen-rules.mjs",
+    "rules:check": "node scripts/gen-rules.mjs --check"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

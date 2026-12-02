@@ -20,10 +20,14 @@ end
 
 --- One-line description used by both the tooltip and the target message.
 function KOS:DescribeListed(r)
-  return "score " .. KOS.ScoreText(r.back or 0, r.count) .. ", worth +" .. (r.bounty or 1)
+  return "score " .. KOS.ScoreText(r.back or 0, r.count)
+    .. (r.threatTier and (", " .. r.threatTier) or "")
+    .. (r.onBoard and (", Most Wanted #" .. r.boardRank) or "")
+    .. ", worth +" .. (r.bounty or 1)
     .. " (" .. r.count .. (r.count == 1 and " report" or " reports") .. ")"
     .. (r.last and r.last > 0 and (", last " .. lastSeen(r.last)) or "")
     .. (r.zone and (" in " .. r.zone) or "")
+    .. (r.with and #r.with > 0 and (", ganks with " .. table.concat(r.with, ", ", 1, math.min(#r.with, 3))) or "")
 end
 
 local function unitResult(unit)

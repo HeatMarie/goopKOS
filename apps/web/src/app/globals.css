@@ -90,7 +90,7 @@ tbody tr:hover { background: rgba(45, 226, 255, 0.05); }
   .kos-table td { padding: 0 !important; min-width: 0 !important; white-space: normal !important; }
   .kos-table td.c-target { flex: 1 1 calc(100% - 110px); order: 1; }
   .kos-table td.c-remove { flex: 0 0 auto; order: 2; }
-  .kos-table td.c-lvl, .kos-table td.c-zone, .kos-table td.c-kills, .kos-table td.c-bounty {
+  .kos-table td.c-zone, .kos-table td.c-kills, .kos-table td.c-bounty, .kos-table td.c-threat {
     order: 3; flex: 0 0 auto; display: flex; align-items: center; font-size: 13px !important;
   }
   .kos-table td[data-label]::before {
@@ -98,6 +98,8 @@ tbody tr:hover { background: rgba(45, 226, 255, 0.05); }
     font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em;
     text-transform: uppercase; color: var(--muted); margin-right: 6px;
   }
+  .kos-table td.c-threat > div { flex-direction: row !important; gap: 10px !important; }
+  .kos-table td.c-zone { max-width: none !important; }
   .kos-table td.c-note { order: 4; flex: 1 1 100%; font-size: 13px !important; }
   .kos-table td.c-added { order: 5; flex: 1 1 100%; }
   .kos-table td.c-added > div { flex-direction: row !important; gap: 8px !important; align-items: baseline; }

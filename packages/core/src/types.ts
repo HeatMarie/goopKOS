@@ -18,6 +18,16 @@ export interface RawIncident {
   level?: number | null;
   zone?: string | null;
   note?: string | null;
+  /** Shared by everyone logged from the same death of one of us. */
+  deathId?: string | null;
+  /** Offense tags the victim chose (see RULES.flags): 1 camped, 2 quest sabotage. */
+  flags?: number | null;
+  /** Our health % (0-100) when they first engaged, if the addon saw it. */
+  hp?: number | null;
+  /** Seconds we spent dead, used with the camp tag. */
+  dead?: number | null;
+  /** The reporter's BattleTag ("Name#1234"), so characters can be grouped into players. */
+  account?: string | null;
 }
 
 /** An incident after validation, ready to POST. */
@@ -31,6 +41,18 @@ export interface Incident {
   level: number | null;
   zone: string | null;
   note: string | null;
+  /**
+   * Incidents with the same deathId are one death with several killers (a
+   * gank). Null for anything logged on its own. Scoring ignores it: every
+   * killer still counts once. It is only used to show who runs together.
+   */
+  deathId: string | null;
+  /** Offense tag bits, 0 for none. Only ever added to, never cleared. */
+  flags: number;
+  hp: number | null;
+  dead: number | null;
+  /** BattleTag of whoever reported it; null for older entries and the website. */
+  account: string | null;
 }
 
 export interface Target {
@@ -47,8 +69,19 @@ export interface Target {
   revenge: number;
   /** Times they got us: every report that is not a revenge. */
   theirs: number;
-  /** What a kill on them is worth right now, see rivalry.ts. */
+  /** Threat level: rises with their offenses, fades with time (threat.ts). */
+  threat: number;
+  /** How hated they are: how many of us they have wronged. */
+  hated: number;
+  threatTier: string | null;
+  hatedTier: string | null;
+  /** On the Most Wanted board (the top few by Threat carry a bounty). */
+  onBoard: boolean;
+  boardRank: number | null;
+  /** What getting them back pays right now: their bounty, or the flat amount. */
   bounty: number;
+  /** Times they camped us (several kills close together, or a camp tag). */
+  camps: { count: number; longestSeconds: number; lastAt: number };
   /** Who last got them back, if anyone has. */
   lastAvengedBy: string | null;
   lastAvengedAt: string | null;
@@ -57,6 +90,8 @@ export interface Target {
   lastNote: string | null;
   lastReportedBy: string | null;
   lastIncidentAt: string | null;
+  /** Others logged in the same deaths, most often first (at most 4). */
+  ganksWith: string[];
 }
 
 export interface IngestResult {
@@ -74,6 +109,13 @@ function clean(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
   const s = v.trim().slice(0, max);
   return s.length > 0 ? s : null;
+}
+
+/** An integer within [min, max], or null. Anything else off someone's disk is dropped, not trusted. */
+function wholeNumber(v: unknown, min: number, max: number): number | null {
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  const n = Math.floor(v);
+  return n >= min && n <= max ? n : null;
 }
 
 /**
@@ -119,7 +161,19 @@ export function validateIncident(raw: unknown): Incident | { error: string } {
     level,
     zone: clean(r.zone, MAX_ZONE),
     note: clean(r.note, MAX_NOTE),
+    deathId: clean(r.deathId, 128),
+    flags: wholeNumber(r.flags, 0, 255) ?? 0,
+    hp: wholeNumber(r.hp, 0, 100),
+    dead: wholeNumber(r.dead, 0, 86_400),
+    account: battleTag(r.account),
   };
+}
+
+/** "Name#1234" or null. Anything else (junk, too long, no number) is dropped. */
+export function battleTag(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return /^[^#\s][^#]{0,40}#\d{3,8}$/.test(t) ? t : null;
 }
 
 export function nameKey(name: string): string {

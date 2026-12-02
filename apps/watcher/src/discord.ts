@@ -146,12 +146,16 @@ export function startDiscordFeed(opts: DiscordFeedOptions, everyMs: number): voi
           const reporter = (m.author.global_name || m.author.username).slice(0, 64);
           const occurredAt = Math.floor(Date.parse(m.timestamp) / 1000);
           const incidents: Incident[] = [];
+          // Several names in one message is one gank: the same death.
+          const killers = names.filter((n) => n.kind !== "revenge").length;
+          const deathId = killers > 1 ? `discord-msg-${m.id}` : undefined;
           names.forEach((n, i) => {
             const v = validateIncident({
               clientId: `discord-msg-${m.id}-${i}`,
               name: n.name,
               kind: n.kind,
               note: n.note,
+              deathId: n.kind === "revenge" ? undefined : deathId,
               occurredAt,
               reportedBy: reporter,
             });

@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { nameKey, type Incident } from "@goopkos/core";
+import { forgetAnalysis } from "@/lib/engine";
 
 /**
  * Upsert the target, then insert the incident keyed on clientId. Returns true
@@ -24,12 +25,26 @@ export async function insertIncident(
     [incident.name, nameKey(incident.name), incident.class, incident.level, incident.occurredAt],
   );
 
-  const insertRes = await client.query(
+  const insertRes = await client.query<{ inserted: boolean }>(
     `insert into kos_incident
-       (target_id, kind, note, zone, occurred_at, reported_by, source, client_id)
-     values ($1, $2, $3, $4, to_timestamp($5), $6, $7, $8)
-     on conflict (client_id) do nothing
-     returning id`,
+       (target_id, kind, note, zone, occurred_at, reported_by, source, client_id, death_id, flags, hp, dead, reporter_account)
+     values ($1, $2, $3, $4, to_timestamp($5), $6, $7, $8, $9, $10, $11, $12, $13)
+     -- Already held: a later copy may know more (a peer on an older addon strips
+     -- the extras when it relays; the victim learns how long a camp lasted only
+     -- after resurrecting). Take what is new and never lose what we have: the
+     -- first death id and hp win, flags only gain bits, dead only grows.
+     on conflict (client_id) do update set
+       death_id = coalesce(kos_incident.death_id, excluded.death_id),
+       flags    = kos_incident.flags | excluded.flags,
+       hp       = coalesce(kos_incident.hp, excluded.hp),
+       dead     = greatest(kos_incident.dead, excluded.dead),
+       reporter_account = coalesce(kos_incident.reporter_account, excluded.reporter_account)
+     where (kos_incident.death_id is null and excluded.death_id is not null)
+        or (kos_incident.reporter_account is null and excluded.reporter_account is not null)
+        or (kos_incident.flags | excluded.flags) <> kos_incident.flags
+        or (kos_incident.hp is null and excluded.hp is not null)
+        or coalesce(excluded.dead, 0) > coalesce(kos_incident.dead, 0)
+     returning (xmax = 0) as inserted`,
     [
       targetRes.rows[0]!.id,
       incident.kind,
@@ -39,8 +54,17 @@ export async function insertIncident(
       incident.reportedBy,
       source,
       incident.clientId,
+      incident.deathId,
+      incident.flags,
+      incident.hp,
+      incident.dead,
+      incident.account,
     ],
   );
 
-  return insertRes.rowCount === 1;
+  // A row that came back by updating an existing one is a duplicate, not new.
+  const added = insertRes.rowCount === 1 && insertRes.rows[0]?.inserted === true;
+  // New (or upgraded) data: the next list or reply must not use a stale analysis.
+  if (insertRes.rowCount === 1) forgetAnalysis();
+  return added;
 }

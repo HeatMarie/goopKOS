@@ -1,4 +1,4 @@
-import type { Scoreboard } from "@goopkos/core";
+import type { Scoreboard } from "@/lib/payback";
 
 const GREEN = "#7dff3a";
 
@@ -38,9 +38,9 @@ export function Payback({ board }: { board: Scoreboard }) {
 
       {empty ? (
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--muted)", lineHeight: 1.55 }}>
-          Nobody has gotten anyone back yet. Every kill on one of us puts them on the board at 0/1.
-          Kill them back and you collect the bounty: <b>1 + their kills − ours</b>, so someone at
-          0/5 pays 6 and someone we are already 10/2 on pays 1.
+          Nobody has gotten anyone back yet. Every kill on one of us raises their <b>Threat</b>, and the
+          five with the highest Threat carry a bounty. Kill one and you collect it, and their Threat is
+          halved. Kill anyone else and you still get <b>5 points</b>.
         </p>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>

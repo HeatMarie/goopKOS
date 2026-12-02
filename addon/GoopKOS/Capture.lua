@@ -2,7 +2,7 @@ local ADDON_NAME, KOS = ...
 
 local DEBOUNCE    = 5    -- same target + kind inside this window is one incident
 local MAX_NOTE    = 150  -- keeps a serialized incident inside one addon message
-local PRUNE_DAYS  = 30
+local PRUNE_DAYS  = 90   -- the scoring rules remember up to 60 days (camp doubling, hated); see KOS.RetentionDays
 
 -- englishRace (4th return of GetPlayerInfoByGUID) -> faction. Races missing
 -- here (Pandaren, Dracthyr, anything new) resolve to nil and fail safe.
@@ -57,58 +57,31 @@ local function ago(t)
   if s < 86400 then return math.floor(s / 3600) .. "h ago" end
   return math.floor(s / 86400) .. "d ago"
 end
+KOS.Ago, KOS.ClassColored = ago, classColored
 
 local LIST_MAX = 20   -- chat lines; the rest is summed up as "+N more"
 
---- /kos list: one line per person, biggest bounty first, then most recent.
---- Score and bounty come from incidents, same as the website (see Rivalry.lua).
+--- /kos list: one line per person, Most Wanted first, then by Threat.
+--- Score, threat and bounty come from the incidents, same as the website
+--- (see Engine.lua).
 function KOS:PrintList()
-  local byName, people = {}, {}
-  for _, e in ipairs(GoopKOSDB.incidents) do
-    if e.name then
-      local key = e.name:lower()
-      local p = byName[key]
-      if not p then
-        p = { name = e.name, count = 0, back = 0, last = 0 }
-        byName[key] = p
-        people[#people + 1] = p
-      end
-      if e.kind == "revenge" then
-        p.back = p.back + 1
-      else
-        p.count = p.count + 1
-      end
-      if e.kind ~= "revenge" and (e.occurredAt or 0) >= p.last then
-        p.last, p.by = e.occurredAt or 0, e.reportedBy
-        p.class = e.class or p.class
-        p.level = e.level or p.level
-      end
-    end
-  end
-
-  -- Only ever gooped back, never a threat: not on the list.
-  for i = #people, 1, -1 do
-    if people[i].count == 0 then table.remove(people, i) end
-  end
-
+  local people = KOS:Roster()
   if #people == 0 then
     say("the KOS list is empty.")
     return
   end
-  table.sort(people, function(a, b)
-    local ba, bb = KOS.Bounty(a.back, a.count), KOS.Bounty(b.back, b.count)
-    if ba ~= bb then return ba > bb end
-    return a.last > b.last
-  end)
 
   say(#people .. (#people == 1 and " player" or " players") .. " on the KOS list:")
   for i = 1, math.min(#people, LIST_MAX) do
     local p = people[i]
+    local crew = p.with
     print("  " .. classColored(p.name, p.class)
       .. (p.level and (" (" .. p.level .. ")") or "")
-      .. "  |cffff7a18" .. KOS.ScoreText(p.back, p.count) .. "|r"
-      .. "  |cff7dff3a+" .. KOS.Bounty(p.back, p.count) .. "|r"
-      .. "  |cff9d9d9d" .. ago(p.last) .. (p.by and (" by " .. p.by) or "") .. "|r")
+      .. "  |cffff7a18" .. KOS.ScoreText(p.ours, p.theirs) .. "|r"
+      .. "  |cff9d9d9d" .. (p.threatTier or "-") .. "|r"
+      .. (p.onBoard and ("  |cff7dff3a+" .. p.bounty .. "|r") or "")
+      .. "  |cff9d9d9d" .. ago(p.last) .. (p.by and (" by " .. p.by) or "")
+      .. (#crew > 0 and ("  with " .. table.concat(crew, ", ", 1, math.min(#crew, 3))) or "") .. "|r")
   end
   if #people > LIST_MAX then
     print("  |cff9d9d9d...and " .. (#people - LIST_MAX) .. " more on the website|r")
@@ -121,6 +94,15 @@ function KOS.FullName(unit)
   return (GetUnitName and GetUnitName(unit, true)) or UnitName(unit)
 end
 
+--- Our own BattleTag ("Name#1234"), or nil. BNGetInfo works on Forever (its 2nd
+--- value). Wrapped in pcall so a client without it just leaves the field empty.
+function KOS.MyAccount()
+  if not BNGetInfo then return nil end
+  local ok, _, tag = pcall(BNGetInfo)
+  if ok and type(tag) == "string" and tag:find("#", 1, true) and #tag <= 48 then return tag end
+  return nil
+end
+
 --- Rebuild the clientId index after a load or a bulk merge.
 function KOS:ReindexIncidents()
   self.byClientId = {}
@@ -129,21 +111,50 @@ function KOS:ReindexIncidents()
   end
 end
 
---- Add an incident that arrived from a friend. Returns true if it was new.
+--- OR of two small non-negative integers, with arithmetic only (Lua 5.1).
+local function bor(a, b)
+  a, b = a or 0, b or 0
+  local out, bit = 0, 1
+  while a > 0 or b > 0 do
+    if a % 2 == 1 or b % 2 == 1 then out = out + bit end
+    a, b, bit = math.floor(a / 2), math.floor(b / 2), bit * 2
+  end
+  return out
+end
+KOS.BitOr = bor
+
+--- Add an incident that arrived from a friend.
+--- Returns isNew, upgraded. A copy we already hold can still teach us something:
+--- a relay from an older addon strips the extras, and the victim learns how long
+--- a camp lasted only after resurrecting. So the first death id and hp win, flags
+--- only gain bits, and time dead only grows; never the other way round.
 function KOS:Merge(entry)
-  if type(entry) ~= "table" or not entry.clientId then return false end
-  if self.byClientId[entry.clientId] then return false end
+  if type(entry) ~= "table" or not entry.clientId then return false, false end
+  local held = self.byClientId[entry.clientId]
+  if held then
+    local changed = false
+    if not held.deathId and entry.deathId then held.deathId, changed = entry.deathId, true end
+    local flags = bor(held.flags, entry.flags)
+    if flags ~= (held.flags or 0) then held.flags, changed = flags, true end
+    if held.hp == nil and entry.hp ~= nil then held.hp, changed = entry.hp, true end
+    if (entry.dead or 0) > (held.dead or 0) then held.dead, changed = entry.dead, true end
+    if not held.account and entry.account then held.account, changed = entry.account, true end
+    if changed then self:BumpData() end
+    return false, changed
+  end
   table.insert(GoopKOSDB.incidents, entry)
   self.byClientId[entry.clientId] = entry
-  return true
+  self:BumpData()
+  return true, false
 end
 
---- Names currently on the list, for the nameplate highlight: lower name ->
---- what a kill on them is worth now (always a number, so truthy).
+--- Names currently on the list, for the nameplate highlight: lower name -> the
+--- bounty on them if they are on the Most Wanted board, else 1 (a plain [KOS]
+--- badge). Always a number, so truthy.
 function KOS:ActiveNames()
   local names = {}
-  for key, r in pairs(self:Records()) do
-    if r.theirs > 0 then names[key] = KOS.Bounty(r.ours, r.theirs) end
+  for _, e in ipairs(self:Analysis().enemies) do
+    if e.theirs > 0 then names[e.name:lower()] = e.onBoard and e.bounty or 1 end
   end
   return names
 end
@@ -173,7 +184,14 @@ function KOS:Lookup(name)
     end
   end
   if r and r.count > 0 then
-    r.bounty = KOS.Bounty(r.back, r.count)
+    local e = KOS:EnemyInfo(r.name)
+    if e then
+      r.bounty, r.onBoard, r.boardRank = e.bounty, e.onBoard, e.boardRank
+      r.threat, r.threatTier, r.hated, r.hatedTier = e.threat, e.threatTier, e.hated, e.hatedTier
+    else
+      r.bounty = KOS.RULES.claim.flatPoints
+    end
+    r.with = KOS:Crew(r.name)
     return r
   end
   return nil
@@ -229,6 +247,8 @@ BINDING_NAME_GOOPKOS_TARGET = "Goop my target (KOS)"
 BINDING_NAME_GOOPKOS_RECENT = "Who can I goop? (recent enemies)"
 function GoopKOS_KosTarget() KOS:LogTarget(nil) end
 BINDING_NAME_GOOPKOS_REVENGE = "Got revenge on my target"
+BINDING_NAME_GOOPKOS_WINDOW = "Open the GoopKOS window"
+function GoopKOS_ToggleWindow() if KOS.ToggleWindow then KOS:ToggleWindow() end end
 function GoopKOS_ShowRecent() KOS:ShowRecent("ganked") end
 function GoopKOS_Revenge() KOS:LogRevenge(nil) end
 
@@ -244,8 +264,18 @@ end
 
 --- known: optional { class, level } for when there is no live unit, e.g. a
 --- click in the recent-enemies window after they've run off.
-function KOS:Record(name, kind, note, unit, guid, known)
+--- extra: nil, a deathId string, or { deathId, flags, dead }. deathId is shared
+--- by everyone logged from the same death (see KOS:DeathId); flags are the
+--- offense tags (camped, quest sabotage); dead is seconds spent dead. known.hp
+--- is our health % when this enemy first engaged, if the addon saw it.
+function KOS:Record(name, kind, note, unit, guid, known, extra)
   if not name or name == "" then return end
+  local deathId, flags, dead
+  if type(extra) == "table" then
+    deathId, flags, dead = extra.deathId, extra.flags, extra.dead
+  else
+    deathId = extra
+  end
 
   local now = time()
   local slot = name:lower() .. "|" .. kind
@@ -255,8 +285,20 @@ function KOS:Record(name, kind, note, unit, guid, known)
 
   GoopKOSDB.counter = (GoopKOSDB.counter or 0) + 1
 
-  -- What this is worth is decided by the score before it lands.
-  local oursBefore, theirsBefore, worth = KOS:Standing(name)
+  -- What this is worth is decided by the board before it lands.
+  local before = KOS:EnemyInfo(name)
+  local oursBefore = before and before.ours or 0
+  local theirsBefore = before and before.theirs or 0
+  local worth = before and before.bounty or KOS.RULES.claim.flatPoints
+  local collected = before and before.onBoard or false
+
+  -- Finishing a hunt you committed to pays a bonus on top; the incident carries
+  -- the tag so everyone's board (and the site) agrees.
+  local hunted = kind == "revenge" and KOS.Hunt and KOS.Hunt.IsMyTarget(name)
+  if hunted then
+    flags = KOS.BitOr(flags or 0, KOS.RULES.flags.hunted)
+    worth = worth + KOS.RULES.claim.huntBonus
+  end
 
   local class
   if unit then
@@ -283,27 +325,146 @@ function KOS:Record(name, kind, note, unit, guid, known)
     zone       = GetZoneText(),
     occurredAt = now,
     reportedBy = KOS.FullName("player"),
+    deathId    = deathId,
+    flags      = (flags and flags > 0) and flags or nil,
+    hp         = known and type(known.hp) == "number" and known.hp or nil,
+    dead       = (dead and dead > 0) and dead or nil,
+    account    = KOS.MyAccount(),
   }
 
   table.insert(GoopKOSDB.incidents, entry)
   self.byClientId[entry.clientId] = entry
+  self:BumpData()
 
   if self.Broadcast then self:Broadcast(entry) end
   if self.RefreshNameplates then self:RefreshNameplates() end
+  if self.RefreshWindow then self:RefreshWindow() end
 
   if kind == "revenge" then
     say("revenge logged: you got " .. name .. " back. |cff7dff3a+" .. worth
-      .. (worth == 1 and " point" or " points") .. "|r, now "
-      .. KOS.ScoreText(oursBefore + 1, theirsBefore) .. " with them.")
+      .. (worth == 1 and " point" or " points") .. "|r"
+      .. (collected and " (Most Wanted bounty collected, their threat is halved)" or "")
+      .. (hunted and (" |cff7dff3aHunt bonus +" .. KOS.RULES.claim.huntBonus .. "|r") or "")
+      .. ", now " .. KOS.ScoreText(oursBefore + 1, theirsBefore) .. " with them.")
+    if KOS.Toast then
+      KOS.Toast(collected and "BOUNTY CLAIMED" or "REVENGE", name .. "    |cff7dff3a+" .. worth .. " pts|r"
+        .. (hunted and ("   hunt bonus +" .. KOS.RULES.claim.huntBonus) or ""), "win")
+    end
+    if KOS.Ledger then KOS.Ledger.AfterRevenge(entry) end   -- gold pledges on them are now yours
+    if KOS.Hunt then KOS.Hunt.AfterRevenge(entry) end        -- the hunt on them is over
+    if KOS.Season then KOS.Season.CheckRankUp() end           -- did that earn a new rank?
   else
+    local after = KOS:EnemyInfo(name)
     local score = KOS.ScoreText(oursBefore, theirsBefore + 1)
-    local pay = "getting them back is worth |cff7dff3a+" .. KOS.Bounty(oursBefore, theirsBefore + 1) .. "|r"
+    local threat = after and (" Threat " .. KOS.Num(after.threat) .. (after.threatTier and (" (" .. after.threatTier .. ")") or "")) or ""
+    local board = (after and after.onBoard) and (" Most Wanted #" .. after.boardRank .. ", worth |cff7dff3a+" .. after.bounty .. "|r.") or ""
     if kind == "killed_me" then
-      say(name .. " killed you and was added to the KOS list. " .. score .. ", " .. pay .. ".")
+      say(name .. " killed you and was added to the KOS list. " .. score .. "." .. threat .. "." .. board)
     else
-      say(name .. " was added to the KOS list. " .. score .. ", " .. pay .. ".")
+      say(name .. " was added to the KOS list. " .. score .. "." .. threat .. "." .. board)
     end
   end
+end
+
+--- Add to incidents you already logged from one death, e.g. the camp tag and
+--- how long you were dead arrive after the fact. flags only gain bits and dead
+--- only grows. Each changed incident is sent again, which peers and the website
+--- treat as an upgrade of the one they hold. Returns how many changed.
+function KOS:AmendDeath(deathId, fields)
+  if not deathId then return 0 end
+  local me, changed = KOS.FullName("player"), 0
+  for _, e in ipairs(GoopKOSDB.incidents) do
+    if e.deathId == deathId and e.reportedBy == me and e.kind ~= "revenge" then
+      local dirty = false
+      local flags = bor(e.flags, fields.flags)
+      if flags ~= (e.flags or 0) then e.flags, dirty = flags, true end
+      if (fields.dead or 0) > (e.dead or 0) then e.dead, dirty = fields.dead, true end
+      if dirty then
+        changed = changed + 1
+        if self.Broadcast then self:Broadcast(e) end
+      end
+    end
+  end
+  if changed > 0 then
+    self:BumpData()
+    if self.RefreshNameplates then self:RefreshNameplates() end
+    if self.RefreshWindow then self:RefreshWindow() end
+  end
+  return changed
+end
+
+--- Log several people at once, e.g. everyone who killed you in one gank.
+--- entries: { { name, class, level }... }. Duplicate names are logged once.
+--- When there are two or more killers they are tagged as one death (deathId),
+--- so the list can show who runs together. Scoring is unchanged: each killer
+--- still counts once. Returns how many were logged.
+function KOS:RecordMany(entries, kind, deathId, extra)
+  local list, done = {}, {}
+  for _, e in ipairs(entries or {}) do
+    local key = e.name and e.name:lower()
+    if key and not done[key] then
+      done[key] = true
+      list[#list + 1] = e
+    end
+  end
+  if #list > 1 and not deathId and kind ~= "revenge" then deathId = KOS:DeathId() end
+  local shared = { deathId = deathId, flags = extra and extra.flags, dead = extra and extra.dead }
+  -- One bad entry must not stop the rest: each killer is logged on its own, and
+  -- a failure is reported (not swallowed) once everyone else has been logged.
+  local failed
+  for _, e in ipairs(list) do
+    local ok, err = pcall(KOS.Record, KOS, e.name, kind, nil, nil, nil, e, shared)
+    if not ok and not failed then failed = e.name .. ": " .. tostring(err) end
+  end
+  if failed then say("|cffff4d6dsomething went wrong logging|r " .. failed .. "  (please send this line to Heat)") end
+  return #list
+end
+
+local DEATH_REUSE = 600   -- a pick this soon after you are alive again is still the same death
+
+--- The id for "this death". PLAYER_DEAD starts a new one (KOS:NewDeath); anyone
+--- logged from it afterwards, even a minute later, joins the same death. With
+--- no recent death (e.g. /kos death to try the window) a fresh id is made.
+--- Format: "<reporter>-d<unix time>", unique because you only die once a second.
+function KOS:DeathId()
+  local d = self.death
+  if d then
+    -- Still dead (a long camp): it is the same death for as long as it lasts,
+    -- up to a safety limit in case the resurrection was never seen. Once alive
+    -- again, a pick made within DEATH_REUSE still joins it.
+    local age = time() - (d.resolvedAt or d.at)
+    local limit = d.resolvedAt and DEATH_REUSE or 6 * 3600
+    if age < limit then return d.id end
+  end
+  return KOS:NewDeath()
+end
+
+function KOS:NewDeath()
+  local now = time()
+  self.death = { id = KOS.FullName("player") .. "-d" .. now, at = now }
+  return self.death.id
+end
+
+--- Remember that the camp tag was used for the current death, so the time we
+--- spent dead can be added once we are alive again.
+function KOS:MarkCampTagged()
+  if self.death then self.death.campTagged = true end
+end
+
+--- Seconds spent dead for the current death, once we are alive again; else nil.
+function KOS:DeadFor()
+  return self.death and self.death.deadFor or nil
+end
+
+--- We are truly alive again (not just released as a ghost). Records how long
+--- we were dead (an upper bound: it includes the corpse run), and if the camp
+--- tag was used, upgrades those incidents with it.
+function KOS:Resurrected()
+  local d = self.death
+  if not d or d.deadFor then return end
+  d.deadFor = math.max(1, time() - d.at)
+  d.resolvedAt = time()
+  if d.campTagged then self:AmendDeath(d.id, { dead = d.deadFor }) end
 end
 
 local function prune()
@@ -314,6 +475,7 @@ local function prune()
   end
   local dropped = #GoopKOSDB.incidents - #kept
   GoopKOSDB.incidents = kept
+  KOS:BumpData()
   if dropped > 0 then
     say(dropped .. " old KOS entr" .. (dropped == 1 and "y" or "ies") .. " removed (older than " .. PRUNE_DAYS .. " days)")
   end
@@ -355,13 +517,37 @@ SLASH_GOOPKOS1 = "/kos"
 SlashCmdList.GOOPKOS = function(msg)
   msg = msg and msg:match("^%s*(.-)%s*$") or ""
 
+  if KOS.Ledger and KOS.Ledger.Slash(msg) then return end   -- /kos pledge, /kos ledger
+
   if msg == "list" then
     KOS:PrintList()
     return
   end
 
+  if KOS.Hunt and KOS.Hunt.Slash(msg) then return end   -- /kos hunt ...
+  if KOS.Profile and KOS.Profile.Slash(msg) then return end   -- /kos profile ...
+
   if msg == "recent" then
     KOS:ShowRecent("ganked")
+    return
+  end
+
+  -- Opens the "who killed you" window as if you had just died, to try it out.
+  if msg == "death" then
+    if KOS:ShowRecent("killed_me") == 0 then say("no enemies seen yet. Target or mouse over a few Horde players first.") end
+    return
+  end
+
+  -- The main window. Tab names: list, bounties, leaderboard, settings.
+  local windows = {
+    hunts = "hunt",
+    open = false, window = false, show = false, toggle = false, menu = false, gui = false,
+    bounties = "bounties", bounty = "bounties", board = "bounties",
+    leaderboard = "board", lb = "board",
+    settings = "settings", config = "settings", options = "settings", opt = "settings",
+  }
+  if windows[msg] ~= nil then
+    if KOS.ToggleWindow then KOS:ToggleWindow(windows[msg] or nil) end
     return
   end
 
@@ -397,8 +583,12 @@ SlashCmdList.GOOPKOS = function(msg)
       say(name .. " is not on the KOS list.")
     else
       say(r.name .. " is on the KOS list: " .. r.count .. (r.count == 1 and " report" or " reports")
-        .. ", score " .. KOS.ScoreText(r.back, r.count) .. ", worth +" .. r.bounty
-        .. (r.zone and (", last in " .. r.zone) or ""))
+        .. ", score " .. KOS.ScoreText(r.back, r.count)
+        .. (r.threatTier and (", " .. r.threatTier .. " (threat " .. KOS.Num(r.threat) .. ")") or "")
+        .. (r.onBoard and (", Most Wanted #" .. r.boardRank) or "")
+        .. ", worth +" .. r.bounty
+        .. (r.zone and (", last in " .. r.zone) or "")
+        .. (#r.with > 0 and (", ganks with " .. table.concat(r.with, ", ", 1, math.min(#r.with, 3))) or ""))
     end
     return
   end

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { bounty, nameKey, validateIncident } from "@goopkos/core";
+import { key, nameKey, validateIncident, type Enemy } from "@goopkos/core";
 import { db } from "@/lib/db";
 import { insertIncident } from "@/lib/ingest";
+import { loadAnalysis } from "@/lib/engine";
 import { className } from "@/lib/classes";
 import {
   EPHEMERAL, InteractionType, ResponseType, reporterName, subcommand, verifyDiscord,
@@ -36,6 +37,7 @@ interface Summary {
   last_zone: string | null;
   last_note: string | null;
   last_reported_by: string | null;
+  ganks_with: string[];
 }
 
 async function summary(name: string): Promise<Summary | null> {
@@ -46,7 +48,17 @@ async function summary(name: string): Promise<Summary | null> {
             count(i.id) filter (where i.kind <> 'revenge')::int as reports,
             (array_agg(i.zone order by i.occurred_at desc) filter (where i.zone is not null))[1] as last_zone,
             (array_agg(i.note order by i.occurred_at desc) filter (where i.note is not null and i.kind <> 'revenge'))[1] as last_note,
-            (array_agg(i.reported_by order by i.occurred_at desc))[1] as last_reported_by
+            (array_agg(i.reported_by order by i.occurred_at desc))[1] as last_reported_by,
+            coalesce((
+              select array_agg(g.name) from (
+                select o.name
+                  from kos_incident a
+                  join kos_incident b on b.death_id = a.death_id and b.target_id <> a.target_id
+                  join kos_target o on o.id = b.target_id
+                 where a.target_id = t.id and a.kind <> 'revenge' and b.kind <> 'revenge'
+                 group by o.id
+                 order by count(distinct a.death_id) desc, o.name
+                 limit 4) g), '{}') as ganks_with
        from kos_target t
        left join kos_incident i on i.target_id = t.id
       where t.name_key = $1
@@ -56,13 +68,39 @@ async function summary(name: string): Promise<Summary | null> {
   return res.rows[0] ?? null;
 }
 
-function describe(s: Summary): string {
+/** 14 for a big value, 2.5 for a small one. */
+function num(v: number): string {
+  return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+}
+
+/** "Threat **14 Terror**, hated **9 Loathed**" for an enemy the engine knows. */
+function meters(e: Enemy): string {
+  const t = e.threatTier ? `**${num(e.threat)} ${e.threatTier}**` : "faded";
+  const h = e.hatedTier ? `**${num(e.hated)} ${e.hatedTier}**` : "forgiven";
+  return `Threat ${t}, hated ${h}`;
+}
+
+/** What getting them back pays: their bounty if they are on the Most Wanted board, else the flat amount. */
+function payout(e: Enemy | undefined): string {
+  if (!e) return "**+5** (flat)";
+  return e.onBoard ? `Most Wanted **#${e.boardRank}**, bounty **+${e.bounty}**` : `no bounty, pays **+${e.bounty}**`;
+}
+
+function describe(s: Summary, e: Enemy | undefined): string {
   const who = [className(s.class), s.level ? `level ${s.level}` : null].filter((x) => x && x !== "Unknown").join(", ");
   const lines = [
     `**${md(s.name)}**${who ? ` (${who})` : ""}: **${s.kills}** kill${s.kills === 1 ? "" : "s"} on us, ${s.reports} report${s.reports === 1 ? "" : "s"}`,
-    `Score **${s.revenge}/${s.reports}** (us/them). Getting them is worth **+${bounty(s.revenge, s.reports)}**`,
+    `Score **${s.revenge}/${s.reports}** (us/them)`,
   ];
+  if (e) {
+    lines.push(`${meters(e)}. ${payout(e)}`);
+    if (e.camps.count > 0) {
+      const mins = Math.floor(e.camps.longestSeconds / 60);
+      lines.push(`⛺ Camped us **${e.camps.count}** time${e.camps.count === 1 ? "" : "s"}${mins > 0 ? `, longest ${mins}m` : ""}`);
+    }
+  }
   if (s.revenge > 0) lines.push(`🗡️ Gooped back **${s.revenge}** time${s.revenge === 1 ? "" : "s"}`);
+  if (s.ganks_with.length > 0) lines.push(`Ganks with ${s.ganks_with.map(md).join(", ")}`);
   if (s.last_zone) lines.push(`Last seen in ${md(s.last_zone)}`);
   if (s.last_note) lines.push(`> ${md(s.last_note)}`);
   return lines.join("\n");
@@ -92,6 +130,9 @@ async function add(i: Interaction): Promise<NextResponse> {
   });
   if ("error" in incident) return reply(`Couldn't add that: ${incident.error}`, true);
 
+  // What getting them back paid a moment ago, before this lands.
+  const before = (await loadAnalysis(0)).byKey[key(incident.name)];
+
   const client = await db().connect();
   try {
     await client.query("begin");
@@ -105,12 +146,14 @@ async function add(i: Interaction): Promise<NextResponse> {
     client.release();
   }
 
-  const s = await summary(incident.name);
+  const [s, analysis] = await Promise.all([summary(incident.name), loadAnalysis(0)]);
+  const after = analysis.byKey[key(incident.name)];
   if (incident.kind === "revenge") {
-    // The bounty is what it was before this kill: score without it.
-    const pts = s ? bounty(s.revenge - 1, s.reports) : 1;
+    const pts = before?.bounty ?? 5;
+    const collected = before?.onBoard === true;
     return reply(
       `🗡️ **${md(reporter)}** gooped **${md(incident.name)}** back. Revenge! **+${pts}** payback` +
+        (collected ? " (Most Wanted bounty collected, their Threat is halved)" : "") +
         (s ? `\nScore with them: **${s.revenge}/${s.reports}** (us/them).` : "") +
         (incident.note ? `\n> ${md(incident.note)}` : ""),
     );
@@ -118,7 +161,8 @@ async function add(i: Interaction): Promise<NextResponse> {
   const verb = incident.kind === "killed_me" ? "killed one of us" : "ganked us";
   return reply(
     `🎯 **${md(incident.name)}** ${verb}. Added to KOS by **${md(reporter)}**.` +
-      (s ? `\nNow **${s.kills}** kill${s.kills === 1 ? "" : "s"} on us across ${s.reports} report${s.reports === 1 ? "" : "s"}. Score **${s.revenge}/${s.reports}**, getting them back is worth **+${bounty(s.revenge, s.reports)}**.` : "") +
+      (s ? `\nNow **${s.kills}** kill${s.kills === 1 ? "" : "s"} on us across ${s.reports} report${s.reports === 1 ? "" : "s"}. Score **${s.revenge}/${s.reports}**.` : "") +
+      (after ? `\n${meters(after)}. ${payout(after)}.` : "") +
       (incident.note ? `\n> ${md(incident.note)}` : ""),
   );
 }
@@ -127,7 +171,8 @@ async function check(i: Interaction): Promise<NextResponse> {
   const { opts } = subcommand(i);
   const s = opts.name ? await summary(opts.name) : null;
   if (!s) return reply(`**${md(opts.name ?? "")}** isn't on the KOS list. Lucky them.`, true);
-  return reply(`${describe(s)}\n${SITE}`, true);
+  const e = (await loadAnalysis(0)).byKey[key(s.name)];
+  return reply(`${describe(s, e)}\n${SITE}`, true);
 }
 
 /** Names on the list that start with what's typed so far. */

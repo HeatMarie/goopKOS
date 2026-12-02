@@ -37,6 +37,45 @@ function KOS:RecentEnemies()
   return recent
 end
 
+-- Pounced: how weak were we when they first went for us? When an enemy player
+-- first targets us we note our health %, and at death the killers carry it
+-- (RULES.pounce turns it into extra threat). A first engagement stands for
+-- ENGAGE_KEEP seconds, so a fight that drags on is still "when they began".
+-- Unit queries only; no combat log.
+local ENGAGE_KEEP = 600
+local engaged = {}   -- lower name -> { at, hp }
+
+local function ownHealthPercent()
+  local hp, max = UnitHealth("player"), UnitHealthMax("player")
+  if issecretvalue and (issecretvalue(hp) or issecretvalue(max)) then return nil end
+  if type(hp) ~= "number" or type(max) ~= "number" or max <= 0 then return nil end
+  return math.floor(hp * 100 / max)
+end
+
+local function noteEngagement(unit)
+  if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or not KOS.IsEnemyFaction(unit) then return end
+  local theirTarget = unit .. "target"
+  if not UnitExists(theirTarget) then return end
+  local onUs = UnitIsUnit(theirTarget, "player")
+  if issecretvalue and issecretvalue(onUs) then return end
+  if not onUs then return end
+  local name = KOS.FullName(unit)
+  if not name or (issecretvalue and issecretvalue(name)) then return end
+  local key = name:lower()
+  local held = engaged[key]
+  if held and time() - held.at < ENGAGE_KEEP then return end   -- keep the first
+  engaged[key] = { at = time(), hp = ownHealthPercent() }
+end
+
+--- Our health % when this enemy first engaged us, if we saw it lately.
+function KOS.EngagedHp(name)
+  local e = type(name) == "string" and engaged[name:lower()]
+  if e and time() - e.at <= ENGAGE_KEEP then return e.hp end
+  return nil
+end
+
+function KOS.ForgetEngagements() engaged = {} end
+
 -- Death recap: the "killed by" breakdown WoW keeps for your last death. It
 -- lists everyone who hit you, so a Horde player shows up even when the
 -- monster you were fighting landed the killing blow. Forever may hide some
@@ -108,72 +147,34 @@ local function label(e)
   return text
 end
 
--- Look: flat dark panel, thin green line on top, same palette as the site.
-local FLAT = "Interface\\Buttons\\WHITE8x8"
+-- Look: flat dark panel, thin pink line on top, same palette as the site
+-- (shared with the main window, see UI.lua).
+local UI = KOS.UI
 local WIDTH, ROW_H, HEAD_H = 280, 28, 34
-local ORANGE = "|cffff8a3d"   -- site --accent-3
-local TITLE  = "|cfff3f0ff"   -- site --text
-local CYAN   = "|cff2de2ff"   -- site --accent-2
--- Site palette as 0-1 floats: --bg, --field, --line, --accent, --accent-2, --text-3.
-local C_BG, C_FIELD, C_LINE = { 0.04, 0.035, 0.12 }, { 0.086, 0.075, 0.216 }, { 0.165, 0.141, 0.322 }
-local C_PINK, C_CYAN, C_DIM = { 1, 0.184, 0.706 }, { 0.176, 0.886, 1 }, { 0.635, 0.612, 0.769 }
-
---- A draggable dark panel with a green top line, a title and a close X.
-local function makePanel(globalName, width, height, title)
-  local p = CreateFrame("Frame", globalName, UIParent, "BackdropTemplate")
-  p:SetSize(width, height)
-  p:SetFrameStrata("DIALOG")
-  p:SetClampedToScreen(true)
-  p:SetMovable(true)
-  p:EnableMouse(true)
-  p:RegisterForDrag("LeftButton")
-  p:SetScript("OnDragStart", p.StartMoving)
-  p:SetScript("OnDragStop", p.StopMovingOrSizing)
-  p:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
-  p:SetBackdropColor(C_BG[1], C_BG[2], C_BG[3], 0.96)
-  p:SetBackdropBorderColor(C_LINE[1], C_LINE[2], C_LINE[3], 1)
-
-  local line = p:CreateTexture(nil, "ARTWORK")
-  line:SetColorTexture(C_PINK[1], C_PINK[2], C_PINK[3], 1)
-  line:SetPoint("TOPLEFT", 1, -1)
-  line:SetPoint("TOPRIGHT", -1, -1)
-  line:SetHeight(2)
-
-  p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  p.title:SetPoint("TOPLEFT", 12, -11)
-  p.title:SetText(title or "")
-
-  local x = CreateFrame("Button", nil, p)
-  x:SetSize(22, 22)
-  x:SetPoint("TOPRIGHT", -5, -6)
-  x.label = x:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  x.label:SetPoint("CENTER")
-  x.label:SetText("x")
-  x.label:SetTextColor(C_DIM[1], C_DIM[2], C_DIM[3])
-  x:SetScript("OnEnter", function(self) self.label:SetTextColor(1, 0.3, 0.43) end)   -- --danger
-  x:SetScript("OnLeave", function(self) self.label:SetTextColor(C_DIM[1], C_DIM[2], C_DIM[3]) end)
-  x:SetScript("OnClick", function() p:Hide() end)
-
-  if globalName then tinsert(UISpecialFrames, globalName) end  -- Esc closes it
-  return p
-end
-
---- A flat button: dark fill, coloured text, lights up under the mouse.
-local function flatButton(parent, text, r, g, b)
-  local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
-  btn:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
-  btn:SetBackdropColor(C_FIELD[1], C_FIELD[2], C_FIELD[3], 1)
-  btn:SetBackdropBorderColor(r * 0.7, g * 0.7, b * 0.7, 1)
-  btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  btn.label:SetPoint("CENTER")
-  btn.label:SetText(text)
-  btn.label:SetTextColor(r, g, b)
-  btn:SetScript("OnEnter", function(self) self:SetBackdropColor(r * 0.25, g * 0.25, b * 0.25, 1) end)
-  btn:SetScript("OnLeave", function(self) self:SetBackdropColor(C_FIELD[1], C_FIELD[2], C_FIELD[3], 1) end)
-  return btn
-end
+local ORANGE = UI.HEX.orange
+local TITLE  = UI.HEX.title
+local CYAN   = UI.HEX.cyan
+local C_FIELD, C_PINK, C_CYAN, C_DIM = UI.C.field, UI.C.pink, UI.C.cyan, UI.C.dim
+local makePanel, flatButton = UI.Panel, UI.Button
 
 local win
+
+--- Redraw the ticks and the footer button for the "who killed you" window.
+local function refreshPicks()
+  if not win or not win.multi then return end
+  local n = 0
+  for i = 1, KEEP do
+    local b = win.buttons[i]
+    if b:IsShown() then
+      local on = win.picked[b.entry.name:lower()]
+      if on then n = n + 1 end
+      b.tick:SetShown(on and true or false)
+      b.box:SetBackdropBorderColor(on and 0.49 or C_DIM[1] * 0.6, on and 1 or C_DIM[2] * 0.6, on and 0.23 or C_DIM[3] * 0.6, 1)
+      b.bg:SetColorTexture(on and 0.2 or C_FIELD[1], on and 0.1 or C_FIELD[2], on and 0.25 or C_FIELD[3], 1)
+    end
+  end
+  win.log.label:SetText(n == 0 and "Pick everyone who got you" or ("Log " .. n .. (n == 1 and " killer" or " killers")))
+end
 
 local function build()
   win = makePanel("GoopKOSRecentWindow", WIDTH, HEAD_H + 8 + KEEP * ROW_H, "")
@@ -206,17 +207,95 @@ local function build()
     b.tag:SetPoint("RIGHT", b.level, "LEFT", -8, 0)
 
     b.name = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    -- A real checkbox on the left (only in the "who killed you" window).
+    b.box = CreateFrame("Frame", nil, b, "BackdropTemplate")
+    b.box:SetSize(16, 16)
+    b.box:SetPoint("LEFT", 10, 0)
+    b.box:SetBackdrop({ bgFile = UI.FLAT, edgeFile = UI.FLAT, edgeSize = 1 })
+    b.box:SetBackdropColor(UI.C.bg[1], UI.C.bg[2], UI.C.bg[3], 1)
+    b.box:SetBackdropBorderColor(C_DIM[1] * 0.6, C_DIM[2] * 0.6, C_DIM[3] * 0.6, 1)
+    b.tick = b.box:CreateTexture(nil, "OVERLAY")
+    b.tick:SetColorTexture(0.49, 1, 0.23, 1)
+    b.tick:SetPoint("TOPLEFT", 3, -3)
+    b.tick:SetPoint("BOTTOMRIGHT", -3, 3)
+    b.tick:Hide()
+
     b.name:SetPoint("LEFT", 12, 0)
     b.name:SetPoint("RIGHT", b.tag, "LEFT", -6, 0)
     b.name:SetJustifyH("LEFT")
     b.name:SetWordWrap(false)
 
     b:SetScript("OnClick", function(self)
-      KOS:Record(self.entry.name, win.kind, nil, nil, nil, self.entry)
-      win:Hide()
+      if win.multi then
+        -- Dying: tick everyone who got you, then log them together.
+        local key = self.entry.name:lower()
+        win.picked[key] = (not win.picked[key]) or nil
+        refreshPicks()
+      else
+        KOS:Record(self.entry.name, win.kind, nil, nil, nil, self.entry)
+        win:Hide()
+      end
     end)
     win.buttons[i] = b
   end
+
+  win.picked = {}
+  win.tags = {}
+
+  -- Offense tags: how did they do it? One tap each, no typing. They apply to
+  -- everyone ticked. (How weak we were when they struck is read automatically.)
+  local function tagLook(btn, on)
+    local c = on and UI.C.green or C_DIM
+    btn.label:SetTextColor(c[1], c[2], c[3])
+    btn:SetBackdropBorderColor(on and c[1] or UI.C.line[1], on and c[2] or UI.C.line[2], on and c[3] or UI.C.line[3], 1)
+  end
+  local function makeTag(key, text, anchorPoint, x)
+    local btn = flatButton(win, text, C_DIM[1], C_DIM[2], C_DIM[3])
+    btn:SetHeight(24)
+    btn:SetPoint(anchorPoint, x, 40)
+    btn:SetWidth((WIDTH - 24) / 2)
+    btn:SetScript("OnClick", function()
+      win.tags[key] = (not win.tags[key]) or nil
+      tagLook(btn, win.tags[key])
+    end)
+    btn.look = function() tagLook(btn, win.tags[key]) end
+    win["tag_" .. key] = btn
+  end
+  makeTag("camp", "Camped me", "BOTTOMLEFT", 8)
+  makeTag("sabotage", "Quest / escort", "BOTTOMRIGHT", -8)
+
+  -- Footer for the "who killed you" window: log all the ticked names at once.
+  win.log = flatButton(win, "", C_PINK[1], C_PINK[2], C_PINK[3])
+  win.log:SetHeight(26)
+  win.log:SetPoint("BOTTOMLEFT", 8, 8)
+  win.log:SetPoint("BOTTOMRIGHT", -8, 8)
+  win.log:SetScript("OnClick", function()
+    local chosen = {}
+    for i = 1, KEEP do
+      local b = win.buttons[i]
+      if b:IsShown() and win.picked[b.entry.name:lower()] then chosen[#chosen + 1] = b.entry end
+    end
+    if #chosen == 0 then return end
+    local flags = 0
+    if win.tags.camp then flags = flags + KOS.RULES.flags.camp end
+    if win.tags.sabotage then flags = flags + KOS.RULES.flags.sabotage end
+    local camped = win.tags.camp
+    win:Hide()
+    -- Everyone picked here died-to-together: one death, however many killers,
+    -- and a second pick a minute later still joins it. The camp tag gets the
+    -- time we were dead too, now if we are already alive, else when we are.
+    -- If anything goes wrong, say so in chat instead of failing silently.
+    local ok, err = pcall(function()
+      local deathId = KOS:DeathId()
+      KOS:RecordMany(chosen, win.kind, deathId, { flags = flags, dead = camped and KOS:DeadFor() or nil })
+      if camped then KOS:MarkCampTagged() end
+    end)
+    if not ok then
+      KOS.Say("|cffff4d6dcould not log those killers:|r " .. tostring(err) .. "  (please send this line to Heat)")
+    elseif #chosen > 1 then
+      KOS.Say("logged " .. #chosen .. " killers from one death.")
+    end
+  end)
 
   win.empty = win:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   win.empty:SetPoint("TOP", 0, -HEAD_H - 14)
@@ -231,7 +310,10 @@ end
 function KOS:ShowRecent(kind, maxAge, first)
   if not win then build() end
   win.kind = kind
-  win.title:SetText(TITLE .. (kind == "killed_me" and "Who Killed You?" or "Goop someone") .. "|r")
+  win.multi = (kind == "killed_me")
+  win.picked = {}
+  win.tags = {}
+  win.title:SetText(TITLE .. (win.multi and "Who Killed You?" or "Goop someone") .. "|r")
 
   local now, n, shown = time(), 0, {}
   local list = {}
@@ -252,6 +334,10 @@ function KOS:ShowRecent(kind, maxAge, first)
   end
   for _, e in ipairs(recent) do list[#list + 1] = e end
   for _, e in ipairs(list) do
+    -- How weak were we when this one first went for us? (killers only)
+    e.hp = (kind == "killed_me") and KOS.EngagedHp(e.name) or nil
+  end
+  for _, e in ipairs(list) do
     if n < KEEP and not shown[e.name:lower()] and (not maxAge or (now - e.at) <= maxAge) then
       shown[e.name:lower()] = true
       n = n + 1
@@ -268,12 +354,25 @@ function KOS:ShowRecent(kind, maxAge, first)
       b.name:SetText(e.name)
       b.tag:SetText(e.hitYou and (ORANGE .. "hit you|r") or "")
       b.level:SetText(e.level and ("|cffa29cc4" .. e.level .. "|r") or "|cff5a5580?|r")
+      b.box:SetShown(win.multi and true or false)
+      b.tick:Hide()
+      b.name:ClearAllPoints()
+      b.name:SetPoint("LEFT", win.multi and 34 or 12, 0)
+      b.name:SetPoint("RIGHT", b.tag, "LEFT", -6, 0)
+      b.bg:SetColorTexture(C_FIELD[1], C_FIELD[2], C_FIELD[3], 1)
+      -- The recap says who hit you: start those ticked.
+      if win.multi and e.hitYou then win.picked[e.name:lower()] = true end
       b:Show()
     end
   end
   for i = n + 1, KEEP do win.buttons[i]:Hide() end
   win.empty:SetShown(n == 0)
-  win:SetHeight(HEAD_H + 8 + math.max(n, 2) * ROW_H)
+  win.log:SetShown(win.multi and n > 0)
+  win.tag_camp:SetShown(win.multi and n > 0)
+  win.tag_sabotage:SetShown(win.multi and n > 0)
+  win.tag_camp.look(); win.tag_sabotage.look()
+  win:SetHeight(HEAD_H + 8 + math.max(n, 2) * ROW_H + (win.multi and n > 0 and 68 or 0))
+  refreshPicks()
 
   if n == 0 and maxAge then
     win:Hide()
@@ -317,13 +416,14 @@ local function checkRevenge(unit)
   local dead = UnitIsDeadOrGhost(unit)
   if issecretvalue and issecretvalue(dead) then return end
   if not dead or not KOS.IsEnemyFaction(unit) then return end
+  if GoopKOSDB and GoopKOSDB.revengeOff then return end
   if not UnitAffectingCombat("player") and time() - lastFight > REVENGE_COMBAT then return end
 
   local name = KOS.FullName(unit)
   if not name or (issecretvalue and issecretvalue(name)) then return end
   local key = name:lower()
-  local worth = KOS:ActiveNames()[key]
-  if not worth then return end
+  if not KOS:ActiveNames()[key] then return end
+  local _, _, worth = KOS:Standing(name)   -- what getting them back pays right now
   if asked[key] and time() - asked[key] < 120 then return end
   asked[key] = time()
 
@@ -349,6 +449,8 @@ f:RegisterEvent("PLAYER_TARGET_CHANGED")
 f:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 f:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 f:RegisterEvent("PLAYER_DEAD")
+f:RegisterEvent("PLAYER_ALIVE")
+f:RegisterEvent("PLAYER_UNGHOST")
 f:RegisterEvent("PLAYER_FOCUS_CHANGED")
 f:RegisterEvent("UNIT_TARGET")
 -- Soft targeting (action targeting) only exists in newer clients; an unknown
@@ -382,6 +484,7 @@ f:SetScript("OnEvent", function(_, event, unit)
     remember("mouseover")
   elseif event == "NAME_PLATE_UNIT_ADDED" and unit then
     remember(unit)
+    noteEngagement(unit)
   elseif event == "PLAYER_FOCUS_CHANGED" then
     remember("focus")
   elseif event == "PLAYER_SOFT_ENEMY_CHANGED" then
@@ -389,7 +492,17 @@ f:SetScript("OnEvent", function(_, event, unit)
   elseif event == "UNIT_TARGET" then
     -- What your party or raid is targeting: they may see the ganker first.
     if unit and (unit:match("^party%d$") or unit:match("^raid%d+$")) then remember(unit .. "target") end
+    -- An enemy player turning on us: how weak were we?
+    if unit and unit:match("^nameplate%d+$") then noteEngagement(unit) end
+  elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+    -- Releasing your spirit also fires PLAYER_ALIVE; only a real resurrection counts.
+    if not UnitIsDeadOrGhost("player") then
+      KOS:Resurrected()
+      engaged = {}
+    end
   elseif event == "PLAYER_DEAD" then
+    KOS:NewDeath()
+    if GoopKOSDB and GoopKOSDB.deathWindowOff then return end
     -- Last look at every plate still up, then give the recap a moment to fill.
     for i = 1, 40 do remember("nameplate" .. i) end
     C_Timer.After(0.5, function()

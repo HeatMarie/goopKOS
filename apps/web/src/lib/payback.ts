@@ -1,13 +1,11 @@
-import { scoreboard, type Scoreboard } from "@goopkos/core";
-import { db } from "@/lib/db";
+import type { Analysis } from "@goopkos/core";
+import { loadAnalysis } from "@/lib/engine";
 
-/** The payback feed and leaderboard, replayed from every incident. */
+/** What the Payback section shows: the leaderboard, the latest kills, the crew record. */
+export type Scoreboard = Pick<Analysis, "avengers" | "feed" | "ours" | "theirs">;
+
+/** The payback feed and leaderboard, replayed from every incident by the scoring engine. */
 export async function loadScoreboard(): Promise<Scoreboard> {
-  const res = await db().query<{ name: string; kind: string; reported_by: string; at: number }>(
-    `select t.name, i.kind, i.reported_by, extract(epoch from i.occurred_at)::bigint::float8 as at
-       from kos_incident i join kos_target t on t.id = i.target_id`,
-  );
-  return scoreboard(
-    res.rows.map((r) => ({ name: r.name, kind: r.kind, reportedBy: r.reported_by, occurredAt: r.at })),
-  );
+  const a = await loadAnalysis();
+  return { avengers: a.avengers, feed: a.feed, ours: a.ours, theirs: a.theirs };
 }

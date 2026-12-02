@@ -10,7 +10,7 @@ local CHANNEL      = "goopkos"
 local PASSWORD     = "gank-club-5922"   -- same for everyone; ships in the download zip
 local JOIN_DELAY   = 5            -- seconds after login; lets General/Trade take their numbers first
 local SEND_EVERY   = 0.25         -- throttle, or the server disconnects you
-local FIELDS = { "clientId", "name", "class", "level", "kind", "note", "zone", "occurredAt", "reportedBy" }
+local FIELDS = { "clientId", "name", "class", "level", "kind", "note", "zone", "occurredAt", "reportedBy", "deathId", "flags", "hp", "dead", "account" }
 
 local queue, sending = {}, false
 
@@ -32,11 +32,38 @@ local function unesc(s)
   return s
 end
 
-local function serialize(entry)
+local function serialize(entry, drop)
   local parts = {}
-  for i, key in ipairs(FIELDS) do parts[i] = esc(entry[key]) end
-  return table.concat(parts, "\t")
+  for i, key in ipairs(FIELDS) do
+    parts[i] = (drop and drop[key]) and "" or esc(entry[key])
+  end
+  -- Empty fields at the end say nothing, so they are not sent (readers treat a
+  -- missing field as empty). Saves bytes for the optional extras.
+  return (table.concat(parts, "\t"):gsub("\t+$", ""))
 end
+
+-- Addon messages are capped. The extras are optional, so when an entry is too
+-- long they are dropped in this order (least useful first) before the whole
+-- entry would be lost. The tags are last: they carry the offense information.
+local DROP_ORDER = {
+  { deathId = true },
+  { deathId = true, hp = true, dead = true },
+  { deathId = true, hp = true, dead = true, flags = true },
+  { deathId = true, hp = true, dead = true, flags = true, account = true },
+}
+
+--- The wire message for one entry.
+local function wire(kind, entry)
+  local head = "v1\t" .. kind .. "\t"
+  local msg = head .. serialize(entry)
+  for _, drop in ipairs(DROP_ORDER) do
+    if #msg <= 240 then break end
+    msg = head .. serialize(entry, drop)
+  end
+  return msg
+end
+
+KOS.WireMessage = wire
 
 local function deserialize(body)
   local values, i = {}, 1
@@ -54,6 +81,11 @@ local function deserialize(body)
     note       = unesc(values.note or ""),
     zone       = unesc(values.zone or ""),
     reportedBy = unesc(values.reportedBy or ""),
+    deathId    = unesc(values.deathId or ""),
+    flags      = tonumber(values.flags or ""),
+    hp         = tonumber(values.hp or ""),
+    dead       = tonumber(values.dead or ""),
+    account    = unesc(values.account or ""),
     level      = tonumber(values.level or ""),
     occurredAt = tonumber(values.occurredAt or ""),
   }
@@ -63,6 +95,8 @@ local function deserialize(body)
   end
   return entry
 end
+
+KOS.Deserialize = deserialize
 
 local function channelIndex()
   local id = GetChannelName(CHANNEL)
@@ -135,20 +169,49 @@ function KOS:HeardVersion(theirs)
   end
 end
 
+--- Say who we are: this character is this BattleTag. Everyone's board can then
+--- group our older kills too, not only the ones logged on this version.
+function KOS:AnnounceIdentity()
+  local tag = KOS.MyAccount and KOS.MyAccount()
+  if not tag then return end
+  KOS:LearnAccount(KOS.FullName("player"), tag)
+  enqueue("v1\tID\t" .. esc(KOS.FullName("player")) .. "\t" .. esc(tag))
+end
+
+--- Queue any ready-made message (used by the ledger for pledges and payments).
+function KOS:SendRaw(msg)
+  if not (GoopKOSDB and GoopKOSDB.syncOff) then enqueue(msg) end
+end
+
 --- Send one new incident to everyone online.
 function KOS:Broadcast(entry)
-  enqueue("v1\tNEW\t" .. serialize(entry))
+  enqueue(wire("NEW", entry))
 end
 
 --- Announce the whole list, so anyone missing entries catches up.
 function KOS:AnnounceFull()
-  local count = 0
+  -- Only the last 30 days: we keep 90 for the scoring, but sending all of it
+  -- at every login would flood the channel, and older history reaches everyone
+  -- through the website (WebData.lua).
+  local cutoff, count = time() - 30 * 86400, 0
   for _, entry in ipairs(GoopKOSDB.incidents) do
-    enqueue("v1\tFULL\t" .. serialize(entry))
-    count = count + 1
+    if (entry.occurredAt or 0) >= cutoff then
+      enqueue(wire("FULL", entry))
+      count = count + 1
+    end
   end
   if count > 0 then
     KOS.Say("sharing " .. count .. (count == 1 and " KOS entry" or " KOS entries") .. " with other GoopKOS users")
+  end
+  if KOS.Ledger then KOS.Ledger.AnnounceAll() end
+  -- Who is who, for everyone we know about (late joiners missed the logins).
+  local sent = 0
+  for _, v in pairs(GoopKOSDB.accounts or {}) do
+    if sent >= 100 then break end
+    if type(v) == "table" and v.name and v.account then
+      enqueue("v1\tID\t" .. esc(v.name) .. "\t" .. esc(v.account))
+      sent = sent + 1
+    end
   end
 end
 
@@ -171,6 +234,7 @@ f:SetScript("OnEvent", function(_, event, ...)
       JoinChannelByName(CHANNEL, PASSWORD)
       -- Queued now; pump() holds it until the join lands, then sends.
       KOS:AnnounceVersion()
+      KOS:AnnounceIdentityRetry()
       KOS:AnnounceFull()
     end)
 
@@ -188,14 +252,48 @@ f:SetScript("OnEvent", function(_, event, ...)
       KOS:HeardVersion(body)
       return
     end
+    if kind == "ID" then
+      local name, tag = body:match("^(.-)\t(.*)$")
+      if name and KOS:LearnAccount(unesc(name), unesc(tag)) then
+        if KOS.RefreshWindow then KOS:RefreshWindow() end
+      end
+      return
+    end
+    if kind == "HUNT" then
+      if KOS.Hunt then KOS.Hunt.ReceiveHunt(body, sender and Ambiguate(sender, "none")) end
+      return
+    end
+    if kind == "SEEN" then
+      if KOS.Hunt then KOS.Hunt.Receive(body, sender and Ambiguate(sender, "none")) end
+      return
+    end
+    if kind == "PLEDGE" or kind == "PLEDGE_X" or kind == "PAY" then
+      if KOS.Ledger then KOS.Ledger.Receive(kind, body) end
+      return
+    end
     if kind ~= "NEW" and kind ~= "FULL" then return end
 
     local entry = deserialize(body)
     if not entry then return end
 
-    if KOS:Merge(entry) then
+    local isNew, upgraded = KOS:Merge(entry)
+    if upgraded then
+      -- A copy we held learned something (a camp tag, time dead): redraw, no chat line.
       if KOS.RefreshNameplates then KOS:RefreshNameplates() end
-      if kind == "NEW" and entry.kind == "revenge" then
+      if KOS.RefreshWindow then KOS:RefreshWindow() end
+    end
+    if isNew and entry.kind == "revenge" and kind == "NEW" and KOS.Ledger then
+      KOS.Ledger.AfterRevenge(entry)   -- tells you if a pledge of yours was just claimed
+    end
+    if isNew and entry.kind == "revenge" and kind == "NEW" and KOS.Hunt then
+      KOS.Hunt.AfterRevenge(entry)     -- a friend got someone: hunts on them are over
+    end
+    if isNew then
+      if KOS.RefreshNameplates then KOS:RefreshNameplates() end
+      if KOS.RefreshWindow then KOS:RefreshWindow() end
+      if GoopKOSDB.friendChatOff then
+        -- quiet: the list still updates, just no chat line
+      elseif kind == "NEW" and entry.kind == "revenge" then
         KOS.Say((entry.reportedBy or "Someone") .. " got revenge on " .. entry.name .. ".")
       elseif kind == "NEW" then
         KOS.Say(entry.name .. " was added to the KOS list by " .. (entry.reportedBy or "another GoopKOS user"))
