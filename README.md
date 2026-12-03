@@ -28,6 +28,10 @@ manual way is to copy the addon folder yourself.
    - **Only when I open it**: it updates, syncs once, and closes.
 4. Start WoW. At character select, press **AddOns** and make sure **GoopKOS** is ticked.
 
+When a newer addon is out, the program asks before updating. Left running, it checks
+every 30 minutes: type **U** and press Enter in its window to update, then `/reload` in game.
+(On a Mac, when it started with the computer, there is no window, so it updates by itself.)
+
 To change how it runs later, start it again with `--settings`. The program keeps
 its settings in `%APPDATA%\GoopKOS` (Windows) or `~/Library/Application Support/GoopKOS` (Mac).
 

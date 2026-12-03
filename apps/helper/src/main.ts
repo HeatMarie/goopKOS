@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { loadConfig, saveConfig, type Config, type Mode } from "./config.ts";
 import { setAutostart } from "./autostart.ts";
-import { fetchRemoteConfig, installAddon, installedVersion, type RemoteConfig } from "./install.ts";
+import { compareVersions, fetchRemoteConfig, installAddon, installedVersion, type RemoteConfig } from "./install.ts";
 import { asInstall, findInstalls, type Install } from "./locate.ts";
 import { Syncer } from "./sync.ts";
 
@@ -11,14 +11,17 @@ const BACKGROUND = args.has("--background"); // set by the start-with-computer e
 const SETTINGS = args.has("--settings");
 const RETRY_MS = Number(process.env.GOOPKOS_RETRY_MS) || 30_000; // between tries to reach the site in background mode
 
+const UPDATE_MS = Number(process.env.GOOPKOS_UPDATE_MS) || 30 * 60_000; // between checks for a newer addon
+
 // Read answers as a stream of lines, so typed input and piped input both work.
-const lines = BACKGROUND ? null : createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+// Started with the computer, Windows still shows a window to type in; a Mac doesn't.
+const lines = BACKGROUND && !process.stdin.isTTY ? null : createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const say = (line = "") => console.log(line);
 const stamp = (line: string) => console.log(`[${new Date().toLocaleTimeString()}] ${line}`);
 
 /** One typed line, or "" if there's no one to answer (closed input, background). */
 async function ask(question: string): Promise<string> {
-  if (!lines) return "";
+  if (BACKGROUND || !lines) return "";
   process.stdout.write(question);
   const next = await lines.next();
   return next.done ? "" : String(next.value).trim();
@@ -77,6 +80,55 @@ async function chooseMode(cfg: Config): Promise<void> {
   saveConfig(cfg);
 }
 
+/** Installs the addon, or updates it if the site has a newer one, and says what happened. */
+async function updateAddon(remote: RemoteConfig, install: Install): Promise<void> {
+  try {
+    const result = await installAddon(SITE, remote, install.addons);
+    const v = installedVersion(install.addons);
+    if (result === "installed") stamp(`addon installed (v${v}). Start WoW and tick GoopKOS under AddOns at character select.`);
+    else if (result === "updated") stamp(`addon updated to v${v}. Type /reload in game, or restart it, to use the new version.`);
+    else stamp(`addon is up to date (v${v}).`);
+    process.title = "GoopKOS";
+  } catch (err) {
+    stamp(`couldn't install the addon: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+/** While running: look for a newer addon now and then, and offer it once per version. */
+function watchForUpdates(install: Install): void {
+  let offered = "";
+  const check = async () => {
+    let remote: RemoteConfig;
+    try {
+      remote = await fetchRemoteConfig(SITE);
+    } catch {
+      return; // site or network down: the next check gets it
+    }
+    const have = installedVersion(install.addons);
+    if (have === null || compareVersions(remote.addonVersion, have) <= 0) return;
+    if (!lines) return updateAddon(remote, install); // no window, so no one to ask
+    if (remote.addonVersion === offered) return;
+    offered = remote.addonVersion;
+    process.title = "GoopKOS: update available"; // shows on the taskbar
+    stamp(`addon v${remote.addonVersion} is out (you have v${have}). Type U and press Enter to update.`);
+  };
+  void check();
+  setInterval(() => void check(), UPDATE_MS);
+}
+
+/** Lets the person type U to update at any time while it runs. */
+async function listenForUpdate(install: Install): Promise<void> {
+  if (!lines) return;
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    if (!/^u(pdate)?$/i.test(String(next.value).trim())) continue;
+    try {
+      await updateAddon(await fetchRemoteConfig(SITE), install);
+    } catch (err) {
+      stamp(`can't reach the GoopKOS site (${err instanceof Error ? err.message : err}). Try again later.`);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const cfg = loadConfig();
   say("GoopKOS");
@@ -110,15 +162,15 @@ async function main(): Promise<void> {
   }
 
   if (remote) {
-    try {
-      const result = await installAddon(SITE, remote, install.addons);
-      const v = installedVersion(install.addons);
-      if (result === "installed") stamp(`addon installed (v${v}). Start WoW and tick GoopKOS under AddOns at character select.`);
-      else if (result === "updated") stamp(`addon updated to v${v}. Type /reload in game, or restart it, to use the new version.`);
-      else stamp(`addon is up to date (v${v}).`);
-    } catch (err) {
-      stamp(`couldn't install the addon: ${err instanceof Error ? err.message : err}`);
-    }
+    const have = installedVersion(install.addons);
+    const newer = have !== null && compareVersions(remote.addonVersion, have) > 0;
+    if (!newer) {
+      await updateAddon(remote, install);
+    } else if (!BACKGROUND) {
+      const answer = await ask(`Addon v${remote.addonVersion} is out (you have v${have}). Update now? (Y/n) `);
+      if (/^no?$/i.test(answer)) stamp(`keeping v${have}.`);
+      else await updateAddon(remote, install);
+    } // in the background, watchForUpdates offers it without holding up the sync
   }
 
   if (!cfg.mode || SETTINGS) {
@@ -143,6 +195,8 @@ async function main(): Promise<void> {
 
   await syncer.once();
   syncer.startWatching();
+  watchForUpdates(install);
+  void listenForUpdate(install);
   say();
   say("Running in the background. Close this window to stop it.");
   say("(Run it again with --settings to change how it works.)");

@@ -125,17 +125,15 @@ background watching, site down. It works. Fixed:
   until the next login. In background mode it now keeps trying every 30 seconds.
 - [x] The Mac "unknown publisher" steps on the site now cover macOS 15 and later.
 
-**It has not been launched:** there is no GitHub release, so the site's download buttons
-are hidden, and the build workflow has never run. See "Blocked on the owner".
+**Launched 2026-12-03** (`helper-v0.1.0`): the site's download buttons are on. 0.2.0 asks
+before updating the addon and checks for a newer one every 30 minutes while running. The
+version it compares against is `ADDON_VERSION`, served by `/api/helper/config`. The program
+does not update itself. The Mac build has not been run on a real Mac.
 
 ## Blocked on the owner
 
 - [ ] **Merge the branch** `claude/great-babbage-az3gvq` into `main` and deploy, so the
   site serves the 0.10.12 zip.
-- [ ] **Launch the helper program:** run the **Build the GoopKOS program** workflow by
-  hand once (Actions tab) and try the Windows build on a real PC, then push the tag
-  `helper-v0.1.0` to publish it. Check `GOOPKOS_HELPER_KEY` is set in Vercel
-  (`/api/helper/config` answers 503 without it and the program cannot sync).
 - [ ] **Run `pnpm db:apply`** on the live database if it has not been done since the
   `death_id`, `flags`, `hp`, `dead` and `reporter_account` columns were added. The site
   code reads them.
