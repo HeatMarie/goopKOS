@@ -1,7 +1,7 @@
 # Pledge system (gold bounties) - spec
 
-**Status: addon side BUILT (v0.9.0, uncommitted). Website, database and Discord are
-not built yet.** This is the owner's idea; keep the owner's wording of the use cases.
+**Status: addon side BUILT (v0.9.0, committed). Website, database and Discord are
+not built yet (see [roadmap.md](roadmap.md), slice 4).** This is the owner's idea; keep the owner's wording of the use cases.
 
 ## What is built (addon only)
 
@@ -23,7 +23,9 @@ not built yet.** This is the owner's idea; keep the owner's wording of the use c
   - Only the pledger's "sent" and only the killer's "paid" count when reading.
   - **Identity is the character name**, so an alt of the pledger can collect the
     pledge. Fix comes with slice 2 (accounts).
-- Not built: the "Who killed you?" one-click pledge, toasts beyond chat lines, mailbox
+- Also built since: pledging again adds to your pledge (0.10.0), and banners for gold
+  pledged, owed and claimed (0.9.1).
+- Not built: the "Who killed you?" one-click pledge, mailbox
   auto-detect, site/Discord/DB (`kos_pledge`, `kos_payment`, `/api/ledger`), the
   TypeScript twin of `L.Settle` (needed before the site shows owed lists).
 - Tests: ledger tests in `addon/test/addon.test.mjs` (parse, settlement edge cases,
@@ -150,9 +152,11 @@ and owed lists, Discord `/kos pledge` and announcements via the watcher bot.
 - Duplicate sync messages idempotent (clientId).
 - Old addon (no ledger) in the channel does not break anything.
 
-## Open questions (for the group)
-- One claim per pledge (recommended) or recurring?
-- Standing pledge safety expiry (30 days) or none?
-- Public reputation list or private?
-- Do they want real gold in the game at all, or is bragging enough?
-- Durations offered; minimum pledge; per-person cap on open pledges.
+## Open questions
+
+All answered by the owner (questions.md section E): real gold yes; one claim per
+pledge, and the amount can be raised; standing pledges expire after 30 days unless
+the pledger says no expiry; nothing private, everyone sees who does not pay; durations
+1h, 6h, 24h, until killed with a cap of 5 open. **Not yet built from those answers:**
+the 30-day safety expiry (standing pledges now end at 90 days with the incidents) and
+the cap of 5 open pledges per person.

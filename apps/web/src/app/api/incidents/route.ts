@@ -3,6 +3,7 @@ import { validateIncident, type IngestResult } from "@goopkos/core";
 import { db } from "@/lib/db";
 import { isHelperAuthorized } from "@/lib/auth";
 import { insertIncident } from "@/lib/ingest";
+import { forgetAnalysis } from "@/lib/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,6 +57,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     }
 
     await client.query("commit");
+    forgetAnalysis();
   } catch (err) {
     await client.query("rollback");
     console.error("[ingest]", err);

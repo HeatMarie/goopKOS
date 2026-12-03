@@ -1,6 +1,7 @@
 import { readdirSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { pathToFileURL } from "node:url";
 
 const TARGET = "GoopKOS.lua";
 const MAX_DEPTH = 7;
@@ -55,7 +56,9 @@ export function findSavedVariables(): string[] {
   return hits;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Only when run directly. (Comparing to a hand-built "file://" string never matches
+// on Windows, where the URL is file:///C:/..., so `pnpm ... find` printed nothing.)
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const hits = findSavedVariables();
   if (hits.length === 0) {
     console.log("No GoopKOS.lua found. Log in with the addon enabled and /reload once,");

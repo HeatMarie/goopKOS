@@ -5,14 +5,12 @@
 ```bash
 pnpm test
 ```
-= `node --experimental-strip-types --test addon/test/addon.test.mjs
-packages/core/test/threat.test.mjs packages/core/test/golden.test.mjs
-packages/core/test/incident.test.mjs`. 154 tests, no game or database needed. (The flag is needed on this Node
-(22.14) to run TypeScript files directly.)
+runs every suite below with `node --experimental-strip-types --test`. No game or
+database needed. (The flag lets Node run TypeScript files directly.) The addon suite
+needs the dev dependencies (`pnpm install`): it runs the Lua in `fengari`.
 
-Typecheck the web app: `npx tsc --noEmit -p apps/web` (the root `pnpm
-typecheck` script is broken: there is no root `tsconfig.json`). The watcher and
-helper have no tsconfig; they run as TypeScript directly.
+Typecheck the web app with `pnpm typecheck`. The watcher and helper have no tsconfig;
+they run as TypeScript directly.
 
 ## What each suite proves
 
@@ -28,6 +26,28 @@ helper have no tsconfig; they run as TypeScript directly.
     tests were mutation-checked (removing the setting checks makes them fail).
   - **Limit:** proves logic and click behavior. It does **not** prove how the
     window looks (sizes, overlaps, fonts). Only opening it in game does.
+- **`addon/test/strict.test.mjs`** runs the same Lua on a **strict** fake client, the way
+  a new player meets it: frames only have the methods their real type has and check
+  their arguments, errors in event handlers, timers and clicks are collected instead of
+  swallowed (`fire` in the suite above uses `pcall`), saved data starts as nil, files
+  load in TOC order, timers run on demand. It logs in, opens every tab, enters, clicks
+  and double-clicks every button, scrolls and types, with an empty list and a full one;
+  runs the death window (enemies seen, nobody seen, late recap, monsters only, a used
+  recap), banners, nameplate tags, the tooltip, the Revenge? box and the slash commands;
+  checks that a window that fails to build says so in chat; and works out where every
+  region lands (it records `SetPoint` and `SetSize`) to catch anything that falls outside
+  its window. That last part measures positions, not looks: fonts and colours still need
+  a screenshot from the game. The fake API both suites
+  share is in `addon/test/stubs.mjs`.
+- **`addon/test/lint.test.mjs`**: static checks, no Lua interpreter needed. Every
+  `KOS:Method()` / `KOS.Func()` / `KOS.Module.Func()` that is called is defined somewhere (a call
+  to a missing function only fails when its timer or event finally fires, which the
+  behavior tests never reach), the TOC lists every `.lua` file, the version in the TOC
+  is the one in `addonVersion.ts`, and `GoopKOS.zip` holds the current addon files.
+- **`packages/core/test/lua.test.mjs`**: the SavedVariables parser: the shapes WoW writes,
+  escapes, comments, `__proto__`, hostile and truncated input.
+- **`packages/core/test/client.test.mjs`**: the API client splits a long upload into
+  batches under the server's limit and adds the answers up.
 - **`packages/core/test/threat.test.mjs`**: the engine with numbers worked out by
   hand (comments show the arithmetic): decay, pounce bands, sabotage, camp length
   and doubling and cap and reset, camp tags and merging, the board, claims,
@@ -38,40 +58,51 @@ helper have no tsconfig; they run as TypeScript directly.
   **same file through the Lua engine**, so the two cannot drift.
 - **`incident.test.mjs`**: validation (death id, flags, hp, dead) and safe
   `WebData.lua` escaping.
+- **`account.test.mjs`**: BattleTag validation.
 
-**Changing a rule:** edit `rules-v1.json`, `pnpm rules:gen`, change both engines if
+### Changing a rule
+
+Edit `rules-v1.json`, `pnpm rules:gen`, change both engines if
 the algorithm changed, `node --experimental-strip-types scripts/golden-update.mjs`,
 READ the diff of `engine-v1.json`, and commit it all together. Add a scenario to
 `golden/scenarios.mjs` for any bug found.
-- **SQL** was verified with PGlite (Postgres in WASM) in a scratch folder
-  (not committed): old-schema migration, re-run, ingest new/duplicate/late
-  death id, `ganksWith`, Discord summary query, export query. To repeat:
-  install `@electric-sql/pglite` somewhere outside the repo and replay
-  `db/schema.sql` (drop the `create extension` line; PGlite has no pgcrypto and
-  `gen_random_uuid()` is built in). **Consider committing this as a real test.**
+
+### SQL
+
+Not covered by `pnpm test`. It was verified with PGlite (Postgres in WASM) in a
+scratch folder (not committed): old-schema migration, re-run, ingest
+new/duplicate/late death id, `ganksWith`, Discord summary query, export query. To
+repeat: install `@electric-sql/pglite` somewhere outside the repo and replay
+`db/schema.sql` (drop the `create extension` line; PGlite has no pgcrypto and
+`gen_random_uuid()` is built in). Committing this as a real test is on the
+[roadmap](roadmap.md).
 
 ## Gaps to close (production grade)
 
-- (done) Golden vectors shared between Lua and TypeScript scoring.
-- A committed SQL test (the PGlite script) so the schema/queries are guarded.
-- Ledger/pledge settlement tests (see pledges.md edge cases) before building.
-- A simulation test: random season of events, assert determinism and that Lua
+- [x] Golden vectors shared between Lua and TypeScript scoring.
+- [x] Ledger/pledge settlement tests (in `addon.test.mjs`).
+- [ ] A committed SQL test (the PGlite script) so the schema/queries are guarded.
+- [x] A simulation test: random histories, assert determinism and that Lua
   and TS replay agree.
+- [ ] Tests for `apps/web` (ingest, `listTargets`, the Discord handlers): none yet.
+- [ ] CI that runs `pnpm test`, `pnpm typecheck` and `pnpm rules:check` on every push.
+- [ ] Hunt, Profile and Alerts have behavior tests but no mutation checks.
 
 ## In-game checks still to do (owner, read-only unless noted)
 
 Restart WoW first (new files). Then:
-1. `/kos version` says 0.9.0. `/kos open` opens the window; try every tab.
+(`BNGetInfo()` is already confirmed: it works, the BattleTag is the second value.)
+1. `/kos version` says 0.10.12. `/kos open` opens the window; try every tab.
+   A few seconds after login `/kos status` should say the sharing channel is connected.
 2. Minimap skull appears; click, right-click, drag.
 3. Target or mouse over a few Horde players, `/kos death`, tick some, press
    **Log N killers**, then `/kos list` shows "with ...".
 4. Report anything overlapping, cut off, or ugly (send a screenshot).
-5. `/run print(BNGetInfo())`: already done, works (BattleTag is 2nd value).
-6. **Honor-kill event test** (not done): in a safe moment, register for
+5. **Honor-kill event test** (not done): in a safe moment, register for
    `CHAT_MSG_COMBAT_HONORABLE_KILL`/`PARTY_KILL` on a throwaway frame and print
    what arrives after a kill. Do not register `COMBAT_LOG_EVENT_UNFILTERED`
    (forbidden; shows a "blocked action" popup).
-7. **Mailbox test** (not done): open a mailbox with a mail containing gold and
+6. **Mailbox test** (not done): open a mailbox with a mail containing gold and
    see whether `GetInboxHeaderInfo` returns sender and money.
 
 ## Installing a build into the game

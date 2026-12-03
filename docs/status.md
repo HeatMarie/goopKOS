@@ -1,137 +1,178 @@
 # Status
 
-Last updated: 2026-12-01. Addon version **0.10.8**. Branch `main`, last commit
-`c2347ff`. **Everything below is uncommitted.**
+Last updated: 2026-12-03. Addon version **0.10.12**. `main` holds 0.10.8; the branch
+`claude/great-babbage-az3gvq` holds the code-review fixes (0.10.9) and the pop-up
+fixes (0.10.10) below, with every test passing.
 
-Start here, then [questions.md](questions.md) (what is open), [roadmap.md](roadmap.md)
-(what is next) and [rules-v1.md](rules-v1.md) (the rules as built).
+Start here, then [roadmap.md](roadmap.md) (what is done and what is left, in the
+order to build it), [questions.md](questions.md) (what is still open) and
+[rules-v1.md](rules-v1.md) (the rules as built).
 
-## What exists now (all uncommitted)
+## Done
 
-1. **README** matches the app.
-2. **Multi-select "Who killed you?" window** with **Camped me** / **Quest / escort**
-   tag buttons; `/kos death` opens it for testing.
-3. **Death id** end to end (groups killers of one death; lasts while you are dead
-   and 10 minutes after resurrecting).
-4. **In-game window** (`UI.lua`, `Window.lua`): Hit List, Bounties, Leaderboard,
-   Settings; minimap skull; key binding; `/kos open|bounties|leaderboard|settings`.
-5. **Slice 1: Threat, Hated, Most Wanted** (see roadmap.md). Rules table +
-   generator; scoring engine in TypeScript and Lua held together by golden vectors;
-   new incident fields `flags`, `hp`, `dead` end to end; health-at-first-engage
-   capture (pounced); camp and sabotage tags; Hit List/Bounties/Leaderboard on the
-   new data; site and Discord on the same engine.
-6. **Gold pledges, addon side** (v0.9.0): Ledger.lua, pledge bar on the Bounties tab,
-   Ledger tab, `/kos pledge`, sync. See pledges.md. Site/DB/Discord not built.
-7. **Look and feel (0.9.1):** no gold colour. Pink is the bounty accent (banners,
-   stripes, titles); every payout number, points or gold, is green. **Pop-up banners**
-   (`Alerts.lua`) with sound: Most Wanted enemy near you, bounty claimed, gold pledged
-   to you / owed, a friend's pledge. Settings: banners on/off, sound on/off, Test banner.
-   Custom pledge amounts accept `20s`, `1g`, `3g 50s`, `20 silver`, `1 gold`; Enter posts.
-8. **Players by BattleTag (0.9.2, first part of slice 2):** every new incident carries
-   the reporter's BattleTag (`account`); it syncs, saves, and goes through the watcher,
-   API, `reporter_account` column and WebData.lua. The Leaderboard tab has a
-   **Characters / Players** switch; Players adds up the characters of one BattleTag.
-   Needs `pnpm db:apply` for the new column. Not done yet: custom display names,
-   alias merging of old character-only history, self-collision rules for pledges.
-9. **Competition layer (0.9.3):** `Season.lua`. Monthly seasons (UTC calendar month,
-   Season 1 = December 2026), season standings, a rank ladder (Recruit 0, Scrapper 10,
-   Hunter 30, Bounty Hunter 75, Nemesis 150, Legend 300 season points; placeholder numbers
-   to tune after a season), a season banner with countdown and progress bar on the
-   Leaderboard tab, rank column, rank shown in the header strip, a rank-up banner.
-   Leaderboard scope: This season (default) / All time. Player identity announcements
-   (`ID` message, `GoopKOSDB.accounts`) so a player's older kills group under their
-   BattleTag once their addon is on 0.9.2+. Palette simplified: pink = bounties and
-   buttons, green = money/points, white = neutral numbers, heat ramp = threat,
-   cyan ramp = hated, rank ramp grey to pink.
-   Not built: season winner history / "Hunter of the month", season rewards, a Season tab.
-10. **The Hunt (0.9.5):** `Hunt.lua`. A hunt is a commitment, not a map. `/kos hunt` (your
-   target) or `/kos hunt Name` or the **Hunt** button on the Hit List: "I'm on it". One
-   hunt per person, lasts 2 hours, shared with friends (`HUNT` message), ends when you
-   give up (`/kos hunt stop`), when the target dies to us (anyone's kill), or expires.
-   While it runs everyone's addon watches for the target; a sighting is shared (`SEEN`),
-   only counts while fresh (2 min), and gives the hunter a "YOUR TARGET" banner. A small
-   draggable tracker shows only active hunts (yours first), with live "SPOTTED ... NE, near"
-   or "no sign of them". Nothing old is shown. A **Hunt tab** in `/kos open` (`/kos open` window, between Bounties and Ledger) has the card for your hunt, the crew's hunts, a target list and Give up / Hunt selected buttons. `/kos hunt hide|show` and a Settings box
-   control the tracker. **Hunt bonus (0.9.6):** finishing the hunted target pays +3 on top (`flags` bit 4, `claim.huntBonus`; both engines, golden vector added). Not built: claims that block others,
-   hunt history. Untested in the real client: tracker layout, `C_Map` on Forever.
-11. **Profiles, sort/filter, the pot (0.9.7):** `Profile.lua`. A page for everyone: double-click
-   a row (Hit List, Bounties, Hunt tab, Leaderboard) or `/kos profile Name`. Enemy page: worth
-   (bounty + hunt bonus + gold), board place and movement since yesterday, record, threat,
-   hated, kills this week/month, camps, who they hurt, who got them, runs with, why they
-   matter. Player page: season and all-time points, hunts finished, best payback, favorite
-   target, times killed, nemesis, characters. Hit List: filter chips (All, Wanted, Hunted,
-   Hated, This week, remembered), sortable headers (click, flip, reset), a status tag per row
-   (HUNT, streak xN, CAMP, EVEN, COOL), Profile button. Bounties: each head shows the pot
-   (bounty + hunt bonus), "NEW / up 2 / down 1", and why they are on the board.
-   Statuses and "why" are computed from the incidents, nothing new is stored or synced.
-12. **People (0.9.8):** the Leaderboard has a third view, **Crew**: everyone who ever logged
-   anything (not only scorers) with kills, K/D, deaths. A gank by several is one death.
-   Player pages now show kills and deaths (all time, this week, this month), K/D, kill streak
-   (now and best), hunts finished, best payback, favorite target, killed most by, characters.
-13. **"Season" is now "month" everywhere players see it (0.9.9):** "This month", "DECEMBER 2026", "pts this month". The code and saved data still say season. The profile has THIS MONTH (calendar) and LAST 30 DAYS (rolling).
-15. **Pledges add up (0.10.0):** pledging again on someone you already have gold on ADDS to your pledge (sum, longer time wins, until-killed beats a timer); the Bounties bar says "You already have X. ADDED to it: X + Y = Z" only when you do. Coins are coloured (gold, silver, copper) in the window. The pledge area has no box.
-16. **KOS nearby (0.10.1):** anyone on the list (not just Most Wanted) raises a cyan "KOS NEARBY" banner with a lighter map-ping sound when they show up on a nameplate, target or mouseover; Most Wanted keeps the pink banner and the raid-warning sound. Settings: "Banner when anyone on the KOS list is nearby" (off = Most Wanted only). Two minutes between repeats per person; quiet in instances.
-17. **"Close by" needs enemy nameplates (0.10.2):** the game only hands addons a unit when it is targeted, hovered or has a nameplate; with enemy nameplates off (the V key) only targeting works. `/kos nearby` explains why a banner did or did not fire; `/kos nearby on|off` sets the game's enemy-nameplate setting; a one-time chat tip says so at login.
-18. **Nameplate badge (0.10.4):** the [KOS] tag sits above the name (40px up; first it was on the name, then below the bar, which was hard to see). `/kos badge up|down|left|right|above|below|reset` moves it. A plate with someone on the list appearing plays a short sound (30 s per person, not on top of a banner). Open idea: tell the crew when anyone on the list is seen, so people without nameplates in range still hear about it.
-19. **Farther nameplates (0.10.5):** `/kos nearby far` draws nameplates out to 60 yards (`nameplateMaxDistance`, remembers the old value; `near` puts it back); Settings has a box that reads the game value. The game may cap it lower; the addon reports what it accepted.
-14. **Docs** (this folder).
-11. **Tests: 174 pass** (`pnpm test`): addon logic and UI against stubs, engine
-   unit tests with hand-worked numbers, golden vectors for both engines, rules
-   freshness, validation. SQL verified on a real Postgres engine (PGlite) in a
-   scratch folder (not in the repo yet).
+- [x] **Capture and sync**: `/kos` logging, the recent-enemies window, the multi-select
+  "Who killed you?" window with **Camped me** / **Quest / escort** tags, death ids, peer
+  sync over the private channel, `WebData.lua` (site to game).
+- [x] **Scoring (slice 1)**: Threat, Hated, Most Wanted board, bounties, claims. One
+  rules file, two engines (Lua and TypeScript) held together by golden test vectors.
+- [x] **In-game window** (`/kos open`): Hit List, Bounties, Hunt, Ledger, Leaderboard,
+  Settings; minimap skull; key bindings; profiles for enemies and players.
+- [x] **Players by BattleTag (first part of slice 2)**: incidents carry the reporter's
+  BattleTag; the Leaderboard has Characters / Players / Crew views.
+- [x] **Gold pledges, addon side (slice 4)**: pools, settlement, the Ledger tab, `/kos pledge`.
+- [x] **Seasons and ranks (part of slice 6)**: monthly points, six ranks, countdown,
+  rank-up banner.
+- [x] **Alerts (part of slice 7)**: banners and sounds for Most Wanted nearby, anyone on
+  the list nearby, bounty claimed, gold pledged, rank-ups; a short sound when a tagged
+  nameplate appears.
+- [x] **The Hunt**: commit to a target, the crew sees it, live sightings, +3 hunt bonus.
+- [x] **Website and Discord** on the same engine: list, Most Wanted cards, camps, payback
+  board, `/kos add`, `/kos check`, the Activity, the KOS channel reader.
+- [x] **Helper program**: installs and updates the addon and syncs both ways; builds for
+  Windows and Mac from GitHub Actions.
+- [x] **Docs**: README is now user documentation; developer setup is in
+  [setup.md](setup.md).
 
-Uncommitted files: README.md, db/schema.sql, package.json, docs/ (new),
-addon/GoopKOS/{Bindings.xml, Capture.lua, GoopKOS.toc, Recent.lua, Rivalry.lua,
-Sync.lua, Tooltip.lua, Nameplates.lua?, UI.lua, Window.lua, Engine.lua,
-RulesData.lua (new files marked in git status)}, addon/test/addon.test.mjs,
-apps/watcher/src/discord.ts, apps/web/{public/GoopKOS.zip, src/...}, packages/core/
-{rules/, src/{types,luaWrite,threat,rulesData,index}.ts, test/*}, scripts/
-{db-apply, gen-rules, golden-update}.mjs. **Deleted:** packages/core/src/rivalry.ts and
-its test (replaced by threat.ts and tests).
+## Code review, 2026-12-02 (addon 0.10.9)
 
-## Blocked on the owner (do these)
+Fixed:
 
-- [ ] **Run `pnpm db:apply`** on the Neon database. It adds `death_id`, `flags`,
-  `hp`, `dead` (nullable or defaulted, safe to re-run). It was blocked for me by the
-  permission classifier. **The new site code reads these columns**, so until it runs
-  the local site errors (the deployed site is unaffected because it has old code).
-- [ ] **Restart `pnpm watch`**, so it loads the new core (validation, WebData writer).
-- [ ] **Deploy to Vercel** *after* `db:apply`, so the site/API/Discord use the new
-  engine and accept the new fields.
-- [ ] **Commit/push** when happy.
-- [ ] **Try it in game** (restart WoW; files already copied; `/kos version` = 0.10.8).
-  What to look at: `/kos open`, the Hit List columns, `/kos death` with the tag
-  buttons, and the numbers. The UI is only tested against stub frames.
-- [ ] **Answer the follow-ups** in questions.md (N1 to N7) when convenient.
+- [x] **Sync stopped at login.** `Sync.lua` called `KOS:AnnounceIdentityRetry()`, which did
+  not exist, so the login timer errored before `AnnounceFull()` ran: friends' lists were
+  not announced at login. Added the function (it retries until the BattleTag is ready).
+- [x] **Peer entries are checked.** The sync channel password ships in the public zip, so
+  entries from the channel are now dropped when the kind or time is impossible, and an
+  out-of-range flags, health, time dead or level is cleared (the same limits the site applies).
+- [x] **Uploads over 2000 incidents** were refused by the API for good; the client now
+  sends them in batches.
+- [x] The SavedVariables parser can no longer have its prototype replaced by a `__proto__` key.
+- [x] The analysis cache is dropped after the database commit, not before (a request in
+  between could re-cache the old data).
+- [x] `pnpm --filter @goopkos/watcher find` printed nothing on Windows.
+- [x] The website no longer shows raw database errors, and its install text no longer
+  quotes the retired `1 + theirs - ours` bounty formula.
+- [x] `pnpm typecheck` now works; `.env.example` lists every setting; `.gitattributes`
+  keeps line endings (and so the zip) the same on every machine.
+- [x] New tests: static checks on the addon (every called function exists, the TOC lists
+  every file, the zip and version are current), the parser, the API client, and the new
+  sync behavior.
 
-## Things that changed behavior (watch for these)
+On 12-02 the Lua tests could not be run (no package access). On 12-03 they were:
+all of 0.10.9 passes, and the zip is now built by `pnpm addon:zip` itself.
+
+## "The pop-up is not showing", 2026-12-03 (addon 0.10.10)
+
+A player reported a pop-up not showing (which one was not said). Both the death window
+and `/kos open` were run on a new strict fake client (`addon/test/strict.test.mjs`): a
+fresh install, every tab, every button. **No Lua error was found in either.** What was
+found, and fixed:
+
+- [x] **The death window stayed closed without a word** when no enemy player had been
+  seen in the last three minutes and the death recap named nobody. That is normal with
+  enemy nameplates off, where the addon only sees who you target. It now looks at the
+  recap a second time (it can arrive late), and if there is still nobody it says so in
+  chat, with `/kos add Name` and, when nameplates are off, how to turn them on. Quiet
+  for plain monster deaths, inside instances, and at most once in five minutes.
+- [x] **A recap from an earlier death could be offered for a new one** if the game had
+  not filled the new recap yet. A recap is now used once.
+- [x] **Any error while building a window was invisible** (the game hides Lua errors by
+  default) and left the window half-built until `/reload`. Both windows now report the
+  error in chat and start clean on the next try.
+- [x] **The death recap now works on its own (0.10.11).** A player in the recap was only
+  offered if the game could say they were an enemy, and for someone you never targeted
+  or saw a nameplate for it often cannot, so with nameplates off the recap entry was
+  thrown away. Now every player in the recap is offered unless they are known to be on
+  our side. Nameplates are not needed for the death window.
+- [x] **`/goopkos`** is a second name for `/kos`, in case another addon owns `/kos`.
+- [x] **`/kos status`** prints what the pop-ups depend on, so "nothing showed" can be
+  answered with one line from the player.
+
+Not verifiable from here: anything specific to that player's game client. Ask them for
+the output of `/kos status` (or `/goopkos status`) and any red GoopKOS line in chat.
+
+## Second code review, 2026-12-03 (addon 0.10.12)
+
+With the tests runnable, a second pass used the code itself rather than only reading it:
+fuzzing the sync handler and the slash commands (no crashes), a check for leaked globals
+(none), 150 random histories through both scoring engines (they agree, in any order), a
+type check of the watcher, helper and core (clean), and a layout check that works out
+where every region lands. Found and fixed:
+
+- [x] **Settings tab:** with 12 options the status text ran 42px below the window and over
+  the buttons. Rows now share the space above the buttons.
+- [x] **Hunt tab:** the help text on the card was cut in half and the hint under the list ran
+  past the right edge. Both now wrap inside the window. Hunt tracker line shortened to fit.
+- [x] **Ledger tab:** the "nothing here yet" message was cut off and sat on the note above it.
+- [x] **Hit List:** the detail text had room for four lines of a possible five.
+- [x] **Website:** adding someone already on the list in different capitals ("gank face")
+  renamed them everywhere, including in the game through `WebData.lua`. The form now keeps
+  the list's spelling, as the Discord command already did.
+- [x] **Website:** removing someone left their paybacks on the leaderboard for up to 10 seconds.
+- [x] New tests: the two engines on random histories (the "simulation test" from the
+  roadmap), and layout checks for every tab and pop-up.
+
+Not done: a database test for the website's API. It needs a new dev dependency
+(`@electric-sql/pglite`), which was not added without the owner's say-so. The web fix above
+reuses the exact query the Discord command already runs, but is not covered by a test.
+
+## The helper program, 2026-12-03
+
+Built here and run end to end against a stand-in site and a stand-in WoW folder:
+first-run install, update of an older addon (keeps `WebData.lua`), upload, download,
+background watching, site down. It works. Fixed:
+
+- [x] **Started with the computer before the network is up, it gave up** and never synced
+  until the next login. In background mode it now keeps trying every 30 seconds.
+- [x] The Mac "unknown publisher" steps on the site now cover macOS 15 and later.
+
+**It has not been launched:** there is no GitHub release, so the site's download buttons
+are hidden, and the build workflow has never run. See "Blocked on the owner".
+
+## Blocked on the owner
+
+- [ ] **Merge the branch** `claude/great-babbage-az3gvq` into `main` and deploy, so the
+  site serves the 0.10.12 zip.
+- [ ] **Launch the helper program:** run the **Build the GoopKOS program** workflow by
+  hand once (Actions tab) and try the Windows build on a real PC, then push the tag
+  `helper-v0.1.0` to publish it. Check `GOOPKOS_HELPER_KEY` is set in Vercel
+  (`/api/helper/config` answers 503 without it and the program cannot sync).
+- [ ] **Run `pnpm db:apply`** on the live database if it has not been done since the
+  `death_id`, `flags`, `hp`, `dead` and `reporter_account` columns were added. The site
+  code reads them.
+- [ ] **Restart `pnpm watch`** so it loads the new shared code.
+- [ ] **Deploy to Vercel** after `db:apply`.
+- [ ] **Try 0.10.12 in game**: `/kos version`, then log in with a friend online and check
+  `/kos status` says the sharing channel is connected and that you see "sharing N KOS
+  entries" a few seconds after login. Report layout problems with a screenshot: the window is only
+  tested against stand-in frames.
+- [ ] **Answer the follow-up questions** (N1 to N7) in [questions.md](questions.md).
+
+## Known gaps
+
+- The in-game window, the Hunt tracker and the nameplate tag have never been checked
+  by a test against the real client, only against stand-in frames. Where the `[KOS]`
+  tag lands under a nameplate addon is a guess (`/kos badge` moves it).
+- Honor-kill events, the death recap timestamps, ghost visibility and the mailbox have
+  not been tried in game (questions F1 to F4).
+- The Hit List redraw recomputes each row's profile (see the roadmap).
+- Anyone with the link can add and **remove** entries on the website, by choice. A
+  removal does not stick if a friend's addon still holds the entries.
+
+## Behavior to know about
 
 - The old formula `1 + theirs - ours` is gone. Bounties exist only for the top 5 by
-  Threat; everyone else pays a flat 5. Existing history re-scores under the new
-  rules (the engine replays incidents), so the board will look different today.
-- The addon keeps **90 days** (was 30); login announce sends the last 30 days.
-- `[KOS +N]` on nameplates now means Most Wanted only.
-- A second kill on the same person within 30 minutes counts as a camp (that is the
-  owner's rule: "if you kill me more than once it's a camp").
+  Threat; everyone else pays a flat 5. Existing history re-scores under the new rules,
+  because the engine replays the incidents.
+- The addon keeps **90 days** and announces the last 30 at login.
+- `[KOS +N]` on nameplates means Most Wanted only.
+- A second kill on the same person within 30 minutes counts as a camp.
+- "Season" is called "month" wherever players see it; the code and saved data still say season.
 
 ## Known facts from the owner's machine
 
-- `BNGetInfo()` works on Forever (BattleTag is the 2nd return). Accounts are
-  possible (slice 2).
-- WoW folder `C:\Program Files (x86)\World of Warcraft\_forever_\`; account folder
-  `82125296#1`.
-- Web `.env` points at the **live** Neon database; watcher `.env` points at the
-  deployed site and holds a Discord bot token. **Local `pnpm dev` hits live data.**
+- `BNGetInfo()` works on Forever (BattleTag is the second return).
+- WoW folder `C:\Program Files (x86)\World of Warcraft\_forever_\`.
+- `apps/web/.env` points at the **live** Neon database and `apps/watcher/.env` at the
+  deployed site with a Discord bot token. A local `pnpm dev` hits live data.
 
-## Environment quirks
-
-See dev-notes.md. `node_modules` has hand-made junctions (`@goopkos/core` in
-watcher/helper/web; `tmp`, `sprintf-js`, `readline-sync` at the root) because pnpm
-copies instead of linking here. The dev web server and watcher started earlier in
-this session are running old code: restart them.
-
-## Next
-
-1. Owner: run `db:apply`, restart watcher, play with it, report layout problems.
-2. Slice 2 (players by account) is the next build; see roadmap.md.
-3. Answer N1 to N7 so slices 3 to 6 can be built without guessing.
+See [dev-notes.md](dev-notes.md) for the environment quirks.

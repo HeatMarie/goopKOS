@@ -1,336 +1,229 @@
 # GoopKOS
 
-Shared kill-on-sight list for WoW Forever. Flag a Horde player in game with
-one keypress; they show up on a page everyone can read.
+A shared kill-on-sight list for **WoW Forever**. Flag a Horde player in game with
+one keypress and they show up in everyone's addon, on a website, and in Discord.
+Everyone on the list gets an orange `[KOS]` tag over their nameplate, so you
+never have to read the list while you play.
 
-```
-addon/GoopKOS/     Lua addon — capture, peer sync, nameplate highlight, the in-game window
-apps/helper/       The friends' installer/sync program (packaged as .exe / Mac app)
-apps/watcher/      Node script that ships your saved data to the API (and reads Discord)
-apps/web/          Next.js app — API routes, the list page, the Discord Activity
-scripts/           addon-zip.mjs and build-helper.mjs
-.github/workflows/ Builds the helper program for Windows and Mac
-packages/core/     Shared types, the SavedVariables parser, the API client
-db/schema.sql      Postgres tables
-```
+On top of the list there is a small game: every enemy has a score against us, a
+Threat level and a bounty, and getting revenge earns points and gold.
 
-Design notes, status, the bounty/pledge plans and gotchas live in [docs/](docs/README.md). Open questions: [docs/questions.md](docs/questions.md).
+- **Website:** https://goop-kos.vercel.app
+- **Setting up your own copy, or working on the code:** [docs/setup.md](docs/setup.md)
+- **All the project notes:** [docs/](docs/README.md)
 
-## Why there is a watcher
+## Install
 
-WoW addons cannot reach the network — no sockets, no HTTP, nothing. The only
-way data leaves the game is that WoW writes the addon's table to a `.lua`
-file on disk at logout or `/reload`. The watcher reads that file and posts it.
-Only one person in the group needs to run it, because the addon syncs
-incidents between everyone's clients in game first.
+You need WoW Forever and the addon. The easy way is the **GoopKOS program**; the
+manual way is to copy the addon folder yourself.
 
-## Setup
+### Option 1: the GoopKOS program (recommended)
 
-### 1. Database
+1. Open the website and press **Get the addon**.
+2. Download the program for your computer (Windows or Mac) and run it.
+3. It finds your WoW Forever folder (it asks if it cannot), installs the addon,
+   and keeps it up to date. Choose how it should run:
+   - **In the background**: it starts with your computer and keeps your list in
+     sync while you play (it can start automatically).
+   - **Only when I open it**: it updates, syncs once, and closes.
+4. Start WoW. At character select, press **AddOns** and make sure **GoopKOS** is ticked.
 
-```bash
-createdb goopkos
-psql -d goopkos -f db/schema.sql
-```
+To change how it runs later, start it again with `--settings`. The program keeps
+its settings in `%APPDATA%\GoopKOS` (Windows) or `~/Library/Application Support/GoopKOS` (Mac).
 
-No `psql`, or a hosted database like Neon? `pnpm db:apply` runs the same file
-against `DATABASE_URL` in `apps/web/.env`. `schema.sql` is safe to re-run, and
-that is also how an existing database picks up new columns: **run it after
-pulling a change that touches `db/schema.sql`, before the site is deployed.**
+If the download buttons are greyed out, the program has not been published yet:
+use Option 2.
 
-### 2. Web
+### Option 2: just the addon
 
-```bash
-pnpm install
-cp apps/web/.env.example apps/web/.env
-# set DATABASE_URL and GOOPKOS_API_KEYS
-pnpm dev        # http://localhost:3000
-```
+1. On the website press **Get the addon**, then **Just the addon** and download `GoopKOS.zip`.
+2. Unzip it so you end up with this folder:
 
-`GOOPKOS_API_KEYS` is a comma-separated list — one key per person running a
-watcher. Right now that is just you.
+   ```
+   World of Warcraft\_forever_\Interface\AddOns\GoopKOS\
+   ```
 
-Other settings in `apps/web/.env`: `GOOPKOS_HELPER_KEY` (the shared key the
-helper program fetches from `/api/helper/config`; it can only upload incidents
-and read the export), `NEXT_PUBLIC_DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`
-and `DISCORD_PUBLIC_KEY` (Discord, below), and optionally
-`GOOPKOS_GITHUB_REPO` (where the download buttons look for releases).
+   If WoW does not list the addon at character select, try `_retail_\Interface\AddOns\` instead.
+3. Start WoW and tick **GoopKOS** under AddOns.
 
-Requirements: Node 22+ (the watcher and helper run TypeScript directly) and
-pnpm 9. `DATABASE_URL` can be a local Postgres or a hosted one such as Neon.
+**Updating:** download the new zip and unzip it over the old folder. Your list is
+stored separately (in `WTF`) and is kept. The addon tells you in chat when a
+newer version exists.
 
-### 3. Addon
+Without the program, your list still shares with every other GoopKOS user online
+(see "Sharing" below). The program is what also carries it to the website and back.
 
-Copy `addon/GoopKOS/` into your WoW AddOns folder:
+## First steps in game
 
-```
-World of Warcraft\_forever_\Interface\AddOns\GoopKOS\
-```
+- Type **`/kos open`**, or click the skull on your minimap, to open the GoopKOS window.
+- Target an enemy player and type **`/kos`** to add them. That is the whole thing.
+- Type **`/kos help`** to see every command.
 
-Forever may share retail's AddOns directory — if the addon does not appear at
-character select, try `_retail_\Interface\AddOns\` instead.
-
-`GoopKOS.toc` is set to `## Interface: 16001`, matching Forever. The sync
-`PASSWORD` in `Sync.lua` is shared by everyone, so it ships inside the zip.
-
-Friends get it from the **Get GoopKOS** panel on the list page, which offers
-two things: the **full program** (the helper, below) and **just the addon**,
-`apps/web/public/GoopKOS.zip`, with manual install steps. After changing
-anything in `addon/GoopKOS`, rebuild the zip and commit it:
-
-```bash
-pnpm addon:zip
-```
-
-### Helper program (for friends)
-
-`apps/helper` is the no-fuss alternative to the watcher. It finds WoW
-Forever, installs and updates the addon from the site, and syncs the saved
-data and `WebData.lua` both ways. It asks once whether to run in the
-background (optionally starting with the computer) or only when opened, and
-keeps its settings in `%APPDATA%\GoopKOS`. It gets its API key from the site,
-so nobody pastes keys.
-
-```bash
-pnpm --filter @goopkos/helper start        # run from source
-pnpm --filter @goopkos/helper start --settings   # change how it runs
-pnpm helper:build                          # package for this OS -> dist/helper/
-```
-
-A program can only be built on the OS it is for. The **Build the GoopKOS
-program** workflow builds Windows and Apple-silicon Mac versions; push a tag
-like `helper-v0.1.0` to publish them as a GitHub release. The site's
-download buttons light up on their own once a release exists.
-
-### 4. Watcher
-
-```bash
-cp apps/watcher/.env.example apps/watcher/.env
-# set GOOPKOS_API_KEY to one of the keys from step 2
-pnpm watch
-```
-
-Leave `GOOPKOS_SAVEDVARS` unset and it searches your drives for `GoopKOS.lua`
-on startup. `pnpm --filter @goopkos/watcher find` just prints what it finds.
-
-## Running everything
-
-With setup done, these are the processes for a full local run. Each in its own
-terminal, from the repo root:
-
-```bash
-pnpm install     # once
-pnpm dev         # 1. web app and API on http://localhost:3000
-pnpm watch       # 2. watcher: saved data <-> API, WebData.lua, Discord channel
-```
-
-The database must be reachable (`DATABASE_URL`). The watcher posts to
-`GOOPKOS_API_URL` in `apps/watcher/.env`: `http://localhost:3000` for your
-local web app, or the deployed site. WoW itself only needs the addon
-installed. `pnpm test` runs the addon, scoring-engine and golden tests (no services needed).
+You can also bind keys: Esc → Options → Keybindings → AddOns → GoopKOS. There are
+bindings for **Goop my target**, **Who can I goop?** (recent enemies),
+**Got revenge on my target** and **Open the GoopKOS window**.
 
 ## The window
 
-`/kos open`, the skull on your minimap (click; right-click for settings; drag it
-round the rim) or a key binding opens one window with four tabs. It reads the
-same data as the chat commands, so nothing has to be set up:
+`/kos open` opens one window with six tabs:
 
 | Tab | What it has |
 | --- | --- |
-| **Hit List** | Everyone on the list: class color, level, us/them score, **Threat**, **Hated**, bounty, last seen. Scrolls with the mouse wheel; **Find** filters by name. Click someone for their board place, where they were last, who reported them, how often they camped us, who they run with and the note, then **Got revenge** logs it. **Add** logs someone by name with a note, like `/kos add` |
-| **Bounties** | The Most Wanted board: only the five with a bounty, highest first, with Threat, score, last zone and who they run with, plus the latest paybacks. Select one and **Log revenge on selected** |
-| **Leaderboard** | Points and kills per avenger, your row marked, the crew record, the most hated enemies and the latest paybacks |
-| **Settings** | Checkboxes for the nameplate badge, the death window, the Revenge? prompt, chat lines from friends, sharing, and the minimap button; sharing status; buttons to try the death window, print the commands and reload |
+| **Hit List** | Everyone on the list: class color, level, us/them score, Threat, Hated, bounty, last seen. Mouse wheel scrolls, the box filters by name, the chips narrow it (Wanted, Hunted, Hated, This week), and the column headings sort. Click someone for details. **Got revenge**, **Hunt**, **Pledge gold** and **Add** are the buttons. Double-click a row for their full profile |
+| **Bounties** | The Most Wanted board (the five biggest bounties), the gold pledged on each, and the bar to pledge gold yourself |
+| **Hunt** | Your hunt, what the crew is hunting, and a list to pick a target from |
+| **Ledger** | Gold people owe you after you got someone, and gold you owe. Mark it sent or paid here |
+| **Leaderboard** | Points and kills per player this month or all time, as characters, players (grouped by BattleTag) or the whole crew. Your rank, the month countdown, the most hated enemies and the latest paybacks |
+| **Settings** | Switches for the nameplate tag, the death window, pop-up banners and sounds, the Revenge? prompt, chat lines from friends, sharing, and the minimap button |
 
-Settings are saved with your list (`GoopKOSDB`, as `...Off` flags, so everything
-is on until you turn it off), and the window remembers where you dragged it.
-
-The scoring is not hard-wired into the window. It shows `KOS:Roster()` and
-`KOS:Leaderboard()` from `Rivalry.lua`, which read the scoring engine (see
-"The game"). Changing how points work means editing `packages/core/rules/rules-v1.json`
-and, for a rule change, the two engines (below); the window follows.
-
-## One death, several killers
-
-Everyone you tick in the death window is stored with the same `deathId`
-(`YourName-d<unix time>`, one per time you die). A pick made a minute later,
-because you forgot someone, joins the same death for ten minutes. Scoring does
-not change: each killer still counts once toward their own score. The id only
-shows who runs together: `/kos list`, `/kos check` and the tooltip add
-"ganks with Bbb, Ccc", and the site and Discord `/kos check` show
-**⚔ with ...** and "Ganks with ...". Revenge never counts, and incidents logged
-alone (`/kos`, `/kos add`, the website) have no death id. A Discord channel
-message naming several people is also one death.
-
-It travels with the incident everywhere: peer sync (an extra last field, so
-older addons ignore it; if a long note would push the message past the 240
-byte limit, the id is dropped before the entry is), the saved data, the
-watcher and helper uploads, the API, the `death_id` column, and back into the
-game through `WebData.lua`.
-
-## Testing the addon on your own computer
-
-`pnpm test` runs the addon's Lua against a fake WoW API (including stand-in frames, so the window is built, drawn and clicked) and the core parser tests, no game or database needed. It proves the logic and the clicks, not how the window looks: for that, open it in game. To
-see it in game, copy `addon/GoopKOS/*` into
-`World of Warcraft\_forever_\Interface\AddOns\GoopKOS\` (leave
-`WebData.lua`, the watcher owns it), then restart WoW, or `/reload` if the file
-list did not change. `/kos version` shows what is loaded (0.7.0 for the
-window). To try the multi-select window without dying, target or mouse over a
-few Horde players, then type `/kos death`: tick some rows, press **Log N
-killers**, and check `/kos list`: the people you ticked show "with ..." after each other.
-
-## Using it
+## Commands
 
 | Command | What it does |
 | --- | --- |
-| `/kos open` | Opens the GoopKOS window (also the minimap button, or the key binding "Open the GoopKOS window"). Same command closes it |
-| `/kos bounties` · `leaderboard` · `settings` | Opens the window on that tab |
+| `/goopkos ...` | The same as `/kos ...`. Use it if another addon has taken `/kos` |
+| `/kos open` | Opens or closes the window. `/kos bounties`, `/kos leaderboard`, `/kos settings`, `/kos hunts`, `/kos ledger` open it on that tab |
 | `/kos` | Logs your current target as `ganked` |
-| `/kos camped the flight path` | Same, with everything after the slash as the note |
-| `/kos add Gankface camped Bob at the FP` | Logs someone by name without targeting them (`ganked`, rest is the note). A pasted "First Last" or "First-Last" stays whole if you've seen them; otherwise quote it: `/kos add "First Last"`. Skips the faction check |
-| `/kos death` | Opens the "who killed you" window on demand, to try it without dying |
-| `/kos recent` | Opens a window of the last 8 enemy players you targeted, moused over or saw a nameplate for. Click one to log them as `ganked` |
-| *dying* | The same window opens as "Who gooped you?" with a checkbox on every row. Enemy players from WoW's death recap come first, already ticked and marked "hit you" (so a ganker shows even when a monster got the last hit), then enemies seen in the last 3 minutes. Tick everyone who got you and press **Log N killers**: each is logged as `killed_me`, so a 3-man gank makes all three wanted. They are saved as one death (see below) |
-| *key bindings* | Esc → Options → Keybindings → AddOns → GoopKOS: "KOS my target" and "Show recent enemies" |
-| `/kos help` (or `?`) | Prints every command and the scoring rules |
-| `/kos list` | Prints who is on the list: one line per person, class-colored, with the score (`0/3`, us/them), the Threat tier, the bounty (`+7`, only for the Most Wanted), when, and who reported it. Most Wanted first, then by Threat; the top 20 print |
-| `/kos score` | The payback leaderboard (points per player) and the Most Wanted board |
-| `/kos revenge` / `/kos got` | Logs that you got your target back (pays their bounty if they are Most Wanted, else 5 points) (target their body). `/kos revenge Name [note]` works without a target. Also a key binding: "Got revenge on my target" |
-| *killing someone on the list* | If they die near you while you are in a fight, a **Revenge?** box asks. Click **Got 'em!** to log it. Never logged automatically, since a groupmate or a guard may have done it |
-| `/kos version` | Prints your addon version |
-| `/kos recap` (or `deaths`) | Your last 3 deaths from WoW's death recap: each name once with a count, grouped into enemy players, friendly players and mobs |
+| `/kos camped the flight path` | The same, with everything after `/kos` as the note |
+| `/kos add Name [note]` | Logs someone by name without targeting them. For a two-word name, quote it: `/kos add "First Last" note` |
+| `/kos recent` | A window of the last 8 enemy players you targeted, moused over or saw on a nameplate. Click one to log them |
+| `/kos revenge [Name] [note]` (or `/kos got`) | You got them back. Target their body, or give a name |
+| `/kos hunt [Name]` | Commit to hunting someone (your target by default). `/kos hunt stop` gives up, `/kos hunt hide` and `show` control the on-screen tracker |
+| `/kos pledge Name 10g [1h\|6h\|24h\|standing]` | Put gold on someone's head. Amounts look like `10g`, `5s`, `1g50s` |
+| `/kos profile [Name]` | A full page on an enemy or a player |
+| `/kos list` | Prints who is on the list, Most Wanted first |
+| `/kos score` | The payback leaderboard and the Most Wanted board |
+| `/kos check [Name]` | Is someone on the list? Uses your target if you give no name |
+| `/kos death` | Opens the "Who killed you?" window without dying, to try it |
+| `/kos recap` | Who killed you, from the game's death recap |
+| `/kos nearby [on\|off\|far\|near]` | Why a "KOS nearby" banner did or did not appear. `on`/`off` switch the game's enemy nameplates, `far` draws them out to 60 yards |
+| `/kos badge up\|down\|left\|right\|above\|below\|reset` | Move the `[KOS]` tag on nameplates |
+| `/kos plates on\|off` · `/kos sync on\|off` | The nameplate tag, and sharing with other GoopKOS users |
+| `/kos status` | Your entries, faction, whether sharing is connected, and what the pop-ups depend on (settings, enemies seen, nameplates) |
+| `/kos version` | The addon version you have |
 
-Until everyone runs the addon, the list page (and the Discord Activity) has
-**+ Add to KOS** and a **Remove** button on each row. Both are open to anyone
-with the link, by choice. Inside Discord the "Your name" box fills itself from
-Discord once `DISCORD_CLIENT_SECRET` is set in Vercel.
+## When you die
 
-In Discord, `/kos add name: … why: …` adds someone and credits whoever typed
-it; `/kos check name: …` answers privately. Both autocomplete from the list.
-They need `DISCORD_PUBLIC_KEY` in Vercel, the Interactions Endpoint URL set to
-`https://goop-kos.vercel.app/api/discord/interactions`, and one
-`POST /api/discord/register` with a watcher key to register the command.
+The **Who gooped you?** window opens by itself. Enemy players from the game's death
+recap come first, already ticked and marked "hit you"; then enemies you saw in the
+last three minutes. Tick everyone who got you and press **Log N killers**: each is
+logged as a kill on you, and a gank by three makes all three wanted.
 
-The watcher can also read one Discord channel: anyone can just type names
-there, one per line or comma-separated (`Name - why` adds a note,
-`revenge Name` logs revenge). Each message it uses gets a ✅. A message
-with any line that isn't a name is treated as chat and skipped. It polls
-the REST API (no gateway, nothing hosted), so it runs only while your
-watcher does and catches up on start. Set `DISCORD_BOT_TOKEN` and
-`DISCORD_KOS_CHANNEL_ID` in `apps/watcher/.env`.
+Two buttons tag how it happened. **Camped me** means they kept killing you (the time
+you spent dead is added when you resurrect). **Quest / escort** means they sabotaged
+a quest. Both make the enemy more dangerous on the list.
 
-Web and Discord adds reach the game through the watcher: every minute it
-writes the last 90 days into `AddOns\GoopKOS\WebData.lua`, and the addon
-merges anything new by clientId at login or `/reload`.
+**You do not need enemy nameplates on for this.** The window is filled from the game's
+death recap first, which lists every player who hit you whether or not you saw them.
+Nameplates only add the enemies who were around you, as a second source.
 
-Anyone on the list gets an orange `[KOS]` badge above their nameplate, which
-is the actual point — you never have to read the list while you play. The
-badge is its own frame on the base nameplate, so it shows with the default
-nameplates or any nameplate addon.
+If the recap names no player and the addon saw no enemy near you, there is nobody to
+offer, so no window opens. It says so in chat (at most once every five minutes) and
+you can log the killer by name with `/kos add Name`.
+
+Everyone you log from one death is saved as one death, so the list can show who runs
+together ("ganks with ...").
+
+## When you get revenge
+
+If someone on the list dies near you while you are in a fight, a **Revenge?** box
+asks. Press **Got 'em!** to log it. It is never logged automatically, because a
+groupmate or a guard may have done it. You can also use `/kos revenge`, the key
+binding, or **Got revenge** in the window.
 
 ## The game
 
-Three layers per enemy. The rules live in one file, `packages/core/rules/rules-v1.json`
-(`pnpm rules:gen` writes the Lua and TypeScript copies), and the full spec is in
-[docs/rules-v1.md](docs/rules-v1.md).
+Every enemy has three things:
 
-1. **us/them**: `ours` is how many times one of us got them back (`revenge`
-   incidents), `theirs` is how many times they got us. A new enemy who kills
-   someone is **0/1**; when someone gets them back it is **1/1**. It never fades,
-   so "37 kills on us" stays 37.
-2. **Threat**: how dangerous they are right now. Each kill adds 1, and more for
-   the scummy ones: **pounced** on you when you were below 40% health (+1 to +4,
-   lower is worse), **quest or escort sabotage** (+6, you tag it), and **camping**
-   (killed more than once close together, or you tag it with the time you were
-   dead): +3 and +1 for every 10 minutes up to an hour, and **each repeat camp
-   doubles the camp bonus** (up to 5 doublings, starting over after 60 quiet
-   days). Threat fades with a 14 day half-life (30 days for camp bonuses), and is
-   halved when they are collected. Tiers: Pest, Menace, Terror, Scourge.
-3. **Hated**: how many of us they have wronged (2 per person, up to 6 each, 60 day
-   half-life, cleared for a person when they get them back). Separate from Threat:
-   someone can be deeply hated and barely a threat. Tiers: Disliked, Despised,
-   Loathed, Archenemy.
+1. **us/them**: how many times one of us got them back, over how many times they got us.
+   A new enemy who kills someone is **0/1**; when someone gets them back it is **1/1**.
+   This never fades.
+2. **Threat**: how dangerous they are right now. Each kill adds 1, and more for the
+   scummy ones: **pouncing** on you when you were below 40% health, **sabotaging a quest**,
+   and **camping** (killing the same person again and again, or you tag it). A repeat
+   camper gets a bigger camp bonus each time. Threat fades over about two weeks, and
+   halves when someone collects them. Tiers: Pest, Menace, Terror, Scourge.
+3. **Hated**: how many of us they have wronged. Someone can be deeply hated and barely
+   a threat. Tiers: Disliked, Despised, Loathed, Archenemy.
 
 **Bounties are not for everyone.** The five enemies with the highest Threat are
-the **Most Wanted** and carry a bounty equal to their Threat (at least 5).
-Getting one pays that to whoever logged it, removes the bounty and halves their
-Threat. Getting anyone else pays a flat **5 points**.
+**Most Wanted** and carry a bounty equal to their Threat (at least 5 points). Getting
+one pays that to whoever logs it and halves their Threat. Getting anyone else pays a
+flat **5 points**. Finishing a hunt you committed to pays **+3** on top.
 
-Nothing extra is stored or synced: Threat, Hated, the board and the points are
-replayed from the incident list by the scoring engine, `addon/GoopKOS/Engine.lua`
-in game and `packages/core/src/threat.ts` on the site. **Golden test vectors**
-(`packages/core/test/golden/engine-v1.json`) must be reproduced by both, so the
-two cannot disagree. After changing a rule, run
-`node --experimental-strip-types scripts/golden-update.mjs`, read the diff, and
-commit it with the change.
+**Gold pledges:** anyone can pledge gold on an enemy ("10g to whoever gets them").
+Pledges add up into a pool. Whoever gets revenge is owed the pool and the pledger pays
+by in-game mail, then marks it sent; the killer marks it paid. Your own pledge on
+someone is void if you get them yourself. Addons cannot move gold, so this is an honor
+system with a public record.
 
-How the extra facts get recorded: when an enemy player first targets you the
-addon notes your health % (**pounced**); the "Who killed you?" window has **Camped
-me** and **Quest / escort** buttons, and the time you were dead is added when you
-resurrect. They travel with the incident (`flags`, `hp`, `dead`) through sync,
-the saved data, the watcher/helper, the API and the database.
+**Months and ranks:** points reset on the first of each month (UTC) and your rank
+(Recruit, Scrapper, Hunter, Bounty Hunter, Nemesis, Legend) follows your points that
+month. Lifetime totals stay on the All time view.
 
-In game the bounty shows in `/kos list`, `/kos check`, the tooltip, the Revenge?
-box and as `[KOS +7]` on the nameplate for the Most Wanted. The site shows Threat,
-Hated and the bounty on every row, the Most Wanted cards, camps, and a **Payback**
-section with the leaderboard and the latest kills on the Horde.
+The exact numbers and where each came from are in [docs/rules-v1.md](docs/rules-v1.md).
 
-The addon keeps 90 days of incidents (the site keeps everything) and announces
-the last 30 to friends at login, so in game the numbers are the last 90 days and
-can differ slightly from the site's all-time view.
+The addon keeps 90 days of history, so in game the numbers are the last 90 days and
+can differ slightly from the website's all-time view.
 
-Revenge is its own incident kind (`revenge`). It never counts as a kill on
-us: the site shows it as "🗡 N back", Discord has a "We got revenge on them"
-choice on `/kos add`, and someone who only appears in revenge entries is not
-listed and gets no badge.
+## Pop-ups, tags and tooltips
 
-## Updating the addon
+- A **`[KOS]` tag** floats above anyone on the list on their nameplate (`[KOS +7]` for
+  the Most Wanted, showing the bounty). It works with the default nameplates and most
+  nameplate addons. Enemy nameplates must be on (press **V**, or `/kos nearby on`),
+  because the game only shows the addon people who have a nameplate, are targeted or
+  are under your mouse.
+- A **banner** with a sound appears when a Most Wanted enemy is nearby (pink), or anyone
+  else on the list (cyan, can be switched off). Banners also announce bounties claimed,
+  gold pledged to you or owed, and rank-ups.
+- Mouse over an enemy player and the **tooltip** says whether they are on the list.
+- Targeting someone on the list prints a chat line, once a minute per person.
 
-Bump `## Version` in `GoopKOS.toc`, run `pnpm addon:zip` (it also writes
-`apps/web/src/lib/addonVersion.ts` for the download button), commit and push.
-In game, every addon says its version on the sync channel at login; anyone
-running an older one gets one chat line pointing at the site. Friends unzip
-over the old folder; their list lives in `WTF` and is kept.
+## Sharing
 
-## How sync works
+The addon joins a private chat channel and shares new entries with other GoopKOS
+users as they happen, and announces your last 30 days of entries at login. So an
+entry made at 2am with nobody else online still reaches everyone the next time you
+overlap with *anyone*, not only with whoever runs the GoopKOS program.
 
-The addon joins a password-protected chat channel and does two things: it
-broadcasts each new incident, and twenty seconds after login it announces its
-whole list. Anyone online merges what they are missing. So an incident logged
-at 2am with nobody else on still propagates the next time that person overlaps
-with *anyone* in the group — not just with whoever runs the watcher.
+The channel is hidden from your chat. Turn sharing off in Settings or with
+`/kos sync off` (needs a `/reload`).
 
-Every incident carries a `clientId` of `reporter-timestamp-counter`. The API
-upserts on it, so re-sending the same file, or two people reporting the same
-gossiped incident, lands exactly once. There is no merge logic anywhere.
+## The website and Discord
 
-## Not built yet
+The website lists everyone with their score, Threat, Hated and bounty, the Most Wanted
+cards, and a Payback leaderboard. Until everyone runs the addon it also has
+**+ Add to KOS** and a **Remove** button on each row. Both are open to anyone with the
+link, by choice.
 
-Parsing a `GoopKOS.lua` dragged into the Discord channel, and a Discord
-"added" notification. (The Activity, the `/kos add` and `/kos check` commands
-and the channel reader all exist; see above.)
+Entries added on the website or in Discord reach your game through the GoopKOS program,
+which refreshes them every minute. Type **`/reload`** in game to load them.
 
-## Found in game
+In Discord:
 
-- `UnitName` drops Forever surnames; `GetUnitName(unit, true)` returns
-  "First Last". The addon uses the latter everywhere.
-- `C_DeathRecap.GetRecapEvents` is readable: source names are not secret.
-  Recap ids keep counting up and old ones drop (1-17 empty, 18-30+ filled
-  in one test), so the addon scans for the newest instead of assuming 1.
-- Registering `COMBAT_LOG_EVENT_UNFILTERED` is forbidden in Forever and
-  shows the "blocked from an action" popup at load, so deaths are not
-  auto-logged. Nothing in the addon currently produces `killed_me`.
-- Addons may not call `ChatFrame_RemoveChannel`, so the sync channel can show
-  up in chat settings. Its messages never print.
+- `/kos add name: ... why: ...` adds someone and credits whoever typed it (autocompletes
+  from the list).
+- `/kos check name: ...` tells you, privately, whether someone is on the list and what
+  getting them is worth.
+- If your group has connected the KOS channel, anyone can type names there, one per line
+  or separated by commas (`Name - why` adds a note, `revenge Name` logs a revenge).
+  A message the bot has used gets a ✅. A message with anything else in it is treated as chat.
+- The website also runs as a Discord Activity.
 
-## Untested
+## Troubleshooting
 
-Everything that touches the WoW client. The Lua parses cleanly and the logic
-is straightforward, but none of it has run in game. In particular:
+| Problem | What to try |
+| --- | --- |
+| GoopKOS is not listed at character select | The folder must be `...\_forever_\Interface\AddOns\GoopKOS\` and contain `GoopKOS.toc`. If it still does not appear, try `_retail_\Interface\AddOns\` |
+| Nothing happens when I type `/kos`, or something else answers | Another addon may own `/kos`: type `/goopkos open` instead, or click the minimap skull. Otherwise check GoopKOS is ticked under AddOns and type `/reload`. `/kos version` should print a number |
+| The window does not open | If something is broken the addon now says so in chat in red: send that line to Heat. `/kos status` shows the rest |
+| No "Who killed you?" window when I died | It opens when the game's death recap names a player who hit you (nameplates not needed), or the addon saw an enemy player in the last three minutes. Check `/kos recap` right after dying to see what the game recorded, check Settings → "Open Who killed you? when I die", and note it is off in battlegrounds. `/kos death` opens it by hand, `/kos add Name` logs someone directly |
+| I do not see `[KOS]` tags or banners | Press **V** to turn enemy nameplates on, or type `/kos nearby on`. `/kos nearby` explains what it sees for your target. Banners are off inside instances and battlegrounds |
+| Entries from the website are missing | Type `/reload` after the GoopKOS program says the list changed. The program must be running or have run recently |
+| Friends' entries are not arriving | `/kos status` should show it is connected to the sharing channel. Sharing needs you to be logged in at the same time as someone else, and `/kos sync on` |
+| The list looks different from the website | The addon shows the last 90 days; the website shows everything |
+| `/kos add Name` logged the wrong name | Two-word names need quotes: `/kos add "First Last"` |
 
-- Where the `[KOS]` badge lands under a nameplate addon. It anchors to the top
-  of the base plate; if it overlaps the name, raise `BADGE_Y` in
-  `Nameplates.lua`.
+## More
 
-The watcher, the parser, the schema and the ingest path have been run
-end to end against a real Postgres.
+- Terms and privacy: linked at the bottom of the website.
+- Bugs and ideas: open an issue on GitHub.

@@ -1,17 +1,25 @@
 # Game design: rivalry and bounties
 
 Goal from the owner: make the bounty hunter game "an extra game for us in the
-game", production grade, to impress people. Scoring is **not final**; the group
-has not decided. Build so rules are easy to change (single rules table).
+game", production grade, to impress people. Scoring has been decided in rounds with
+the owner (see [questions.md](questions.md)) and may still be tuned: the rules are
+in one table so they are easy to change.
 
-## 1. What is built today
+**Where things stand (2026-12-02).** Section 1 is what was first built and is kept for
+history; the rules as they are **now** are in [rules-v1.md](rules-v1.md). Each part of
+section 2 below says whether it is built.
 
-**Rivalry score per enemy: us/them** (Dre's idea, already implemented).
+## 1. The first version (replaced)
+
+Everything here except us/them was replaced by Threat, Hated and the Most Wanted board
+(section 2.11, built).
+
+**Rivalry score per enemy: us/them** (Dre's idea, still how the game works).
 - `ours`: times one of us got them back (kind `revenge`).
 - `theirs`: times they got us (any other kind).
 - New enemy who kills someone: 0/1. Someone gets them back: 1/1.
 
-**Bounty** on an enemy = `1 + theirs - ours`, never below 1.
+**Bounty** on an enemy was `1 + theirs - ours`, never below 1. **No longer used.**
 
 | Score | Bounty |
 | --- | --- |
@@ -32,9 +40,22 @@ Leaderboard tabs, the website (score, bounty, Payback section), Discord
 **Death id / gangs:** killers logged from one death share a `deathId`; shown as
 "runs with". Scoring ignores it.
 
-## 2. Proposed full design (not built)
+## 2. The full design
 
-Loop: **Wanted, Hunt, Kill, Verify, Payout, Standing.**
+Loop: **Wanted, Hunt, Kill, Verify, Payout, Standing.** Status of each part:
+
+| Part | Status |
+| --- | --- |
+| 2.1 Value modifiers | Partly: recency is the Threat fade. Gank size, Clean Sweep, streak bonus and the daily cap are not built |
+| 2.2 Hunting | Built as the Hunt (2 hours, shared, live sightings, +3 bonus). Assists are not built; the tier names became Threat tiers |
+| 2.3 Verification | Replaced by the owner's answer: trust, with disputes and votes. Not built; honor-kill events are untested |
+| 2.4 Fair numbers | Built: golden vectors, deterministic replay, cached analysis. Rules version in `VER` and void/tombstones are not built |
+| 2.5 Standing | Built: monthly seasons, six ranks, Characters / Players / Crew boards. Achievements, recap and winner history are not built |
+| 2.6 Account identity | Partly: BattleTag stamped and grouped. Display name and alias list are not built |
+| 2.7 Surfaces | In game built; the Discord digest and site hunter profiles are not |
+| 2.8 Ignore instances | Not done: only battlegrounds and arenas stop tracking |
+| 2.9 to 2.11 Camping, offenses, Threat | Built: see rules-v1.md |
+
 
 ### 2.1 Bounty value modifiers (all in one rules table)
 - **Recency:** recent kills worth more; old ones fade (so bounties reset).
@@ -106,7 +127,7 @@ Today we skip battlegrounds and arenas only (`pvp`/`arena` in
 `Recent.lua inPvPInstance`). **TODO:** extend to all instances (dungeons,
 raids, scenarios). Small change, not made yet.
 
-### 2.9 Camping: how long, how many times (owner idea, not built)
+### 2.9 Camping: how long, how many times (owner idea; BUILT, see rules-v1.md)
 
 Question: if someone camps our body, can we show for how long and how many
 times they killed us?
@@ -146,7 +167,7 @@ hour.
 **Suggested order:** (1) sessions from existing incidents; (2) in-game test of
 ghost visibility; (3) death episodes only if the test says it is worthwhile.
 
-### 2.10 Offenses and weights (owner request, not built; "infamy" is now called Threat, see 2.11)
+### 2.10 Offenses and weights (owner request; BUILT, see rules-v1.md; "infamy" is now called Threat, see 2.11)
 
 Problem: a plain kill count treats every kill the same, but some enemies are
 worse than others: corpse campers, players who wait until you are almost dead
@@ -226,7 +247,7 @@ bigger base bonus.
 **Still open:** diminishing-returns thresholds for plain kills; exact
 weights; quest sabotage weight (suggest large, manual tag only).
 
-### 2.11 Threat level, selective bounties, Most Wanted (owner design, not built)
+### 2.11 Threat level, selective bounties, Most Wanted (owner design; BUILT except posted bounties, see rules-v1.md and the roadmap)
 
 Owner direction (2026-12-01): there should be a **threat / hated level** that
 goes up and down, which feeds the bounty. **Not everyone always has a bounty.**
@@ -262,19 +283,18 @@ and trend arrow vs yesterday) and a **Bounty** column (value or a dash).
 Bounties tab shows only active bounties (Most Wanted + posted). Tier names for
 threat are optional flavor (e.g. Nuisance, Menace, Terror, Nemesis).
 
-**Impact on what is built:** `Rivalry.lua` / `rivalry.ts` scoring (`Bounty`,
-`Scoreboard`, `Roster`, `Leaderboard`) change; window reads `Roster`, so it
-needs a Threat column and a bounty-or-dash cell. Existing us/them stays.
-Golden test vectors are required before replacing the formula.
+**Impact on what was built:** the old `rivalry.ts` scoring was replaced by `threat.ts`
+and `Engine.lua` (golden vectors first, as planned); the window reads `Roster` and has
+the Threat, Hated and Bounty columns. Existing us/them stays.
 
-**Open questions:** value of X and the threat floor (suggest top 5); what a
-claim does to threat (halve / reset / subtract the bounty; suggest halve);
-decay half-life (suggest 14 days); who can post a bounty below the top X
-(anyone / officers) and whether posting costs points; points for killing
-someone with no bounty (nothing / small flat); the name (Threat, Hated, Heat,
-Menace).
+**Open questions:** all answered (questions.md A1 to A7: top 5, halve on a claim, 14 day
+half-life, anyone can post a bounty and it is free to start, a flat 5 for anyone else,
+both Threat and Hated). Posted bounties are the part still to build.
 
 ## 3. Phases
+
+The phases became the slices in [roadmap.md](roadmap.md), which tracks what is done.
+Original grouping, for reference:
 
 1. **Foundation:** account identity, rules table, golden tests, evidence levels,
    tiers, proximity alerts, ranks, first season, ignore all instances.
@@ -286,5 +306,5 @@ Menace).
 ## 4. Dre's suggestion (recorded)
 Track K/D per enemy vs us: new killer is 0/1, someone gets them back and it is
 1/1, and taking out a 0/5 is worth more than a 10/2. **Already implemented**
-(see section 1). Possible small addition: show a ratio column or a "nemesis"
+(us/them, see section 1). Possible small addition: show a ratio column or a "nemesis"
 tag for the enemy who has beaten us most.

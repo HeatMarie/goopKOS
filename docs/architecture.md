@@ -12,9 +12,9 @@ addon/GoopKOS/      Lua addon (runs in the game)
 apps/watcher/       Node script: ships your saved data to the API, writes WebData.lua, reads a Discord channel
 apps/helper/        Friend-facing program: installs/updates the addon, syncs both ways (packaged .exe / Mac app)
 apps/web/           Next.js app on Vercel: API routes, list page, Discord Activity, Discord interactions
-packages/core/      Shared TypeScript: types, validation, SavedVariables parser, Lua writer, API client, rivalry rules
+packages/core/      Shared TypeScript: types, validation, the scoring engine, SavedVariables parser, Lua writer, API client
 db/schema.sql       Postgres tables (idempotent; re-run to migrate)
-scripts/            addon-zip.mjs, build-helper.mjs, db-apply.mjs
+scripts/            addon-zip, build-helper, db-apply, gen-rules, golden-update
 .github/workflows/  Builds the helper for Windows and Mac
 ```
 
@@ -36,16 +36,19 @@ game (Capture.lua) ──SavedVariables──▶ watcher/helper ──POST /api/
 ```
 
 - **Peer sync** (`Sync.lua`): password-protected chat channel. Broadcasts each
-  new incident (`NEW`), announces the whole list a few seconds after login
-  (`FULL`; `JOIN_DELAY` is 5 s, the older README text said 20 s),
-  announces versions (`VER`). Messages: `v1\t<KIND>\t<tab-separated fields>`,
-  capped at 240 bytes. Fields are appended only (older addons ignore extra
-  trailing fields): clientId, name, class, level, kind, note, zone, occurredAt,
-  reportedBy, **deathId**.
+  new incident (`NEW`), announces the last 30 days of its list a few seconds after
+  login (`FULL`; `JOIN_DELAY` is 5 s), announces versions (`VER`) and who is who
+  (`ID`: character -> BattleTag). Hunts and sightings (`HUNT`, `SEEN`) and gold
+  pledges (`PLEDGE`, `PLEDGE_X`, `PAY`) use the same channel. Messages:
+  `v1\t<KIND>\t<tab-separated fields>`, capped at 240 bytes. Fields are appended
+  only (older addons ignore extra trailing fields): clientId, name, class, level,
+  kind, note, zone, occurredAt, reportedBy, deathId, flags, hp, dead, account.
+  The channel password ships in the public zip, so anything received is checked
+  (`sanitize` in `Sync.lua`: a bad kind or time drops the entry, an impossible number is cleared) before it is merged.
 - **Idempotency:** every incident has a `clientId` (`reporter-timestamp-counter`).
   The API upserts on it, so resends and duplicates land once. A duplicate that
   carries a death id the stored copy lacks fills it in (never overwrites).
-- **Site to game:** the watcher writes the last 30 days into
+- **Site to game:** the watcher or helper writes the last 90 days into
   `AddOns\GoopKOS\WebData.lua` every minute; the addon merges new ones by
   clientId at login or `/reload`.
 
@@ -57,12 +60,26 @@ incident affects scoring. That is why pledges must NOT be incidents (see
 pledges.md).
 
 Fields: clientId, name, class, level, kind, note, zone, occurredAt, reportedBy,
-and optional deathId, **flags** (bit 1 camped, bit 2 quest sabotage), **hp** (our
-health % when they first engaged), **dead** (seconds we were dead). Copies of the
+and optional deathId, **flags** (bit 1 camped, bit 2 quest sabotage, bit 4 hunted:
+the avenger finished a hunt they committed to), **hp** (our health % when they first
+engaged), **dead** (seconds we were dead), **account** (the reporter's BattleTag). Copies of the
 same `clientId` upgrade each other: first death id and hp win, flags only gain
 bits, dead only grows (addon `Merge`, SQL upsert). On the wire the extras are
 dropped in order deathId, then hp and dead, then flags when a message would
 exceed 240 bytes.
+
+## One death, several killers
+
+Everyone ticked in the death window is stored with the same `deathId`
+(`YourName-d<unix time>`, one per time you die). A pick made later, because you
+forgot someone, joins the same death while you are dead and for ten minutes after
+you resurrect. Scoring does not change: each killer still counts once toward their
+own score. The id only shows who runs together (`ganks with ...` in `/kos list`,
+`/kos check`, the tooltip, the site and Discord). Revenge never counts, and incidents
+logged alone (`/kos`, `/kos add`, the website) have no death id. A Discord channel
+message naming several people is also one death. The id travels with the incident
+everywhere: peer sync (an extra field; a long note drops it first), the saved data,
+uploads, the API, the `death_id` column, and back into the game through `WebData.lua`.
 
 ## Scoring
 
@@ -101,20 +118,23 @@ The death id does not change scoring. It only feeds "runs with" (`KOS:Crew`).
 | `Rivalry.lua` | Glue for the UI and chat: `Analysis` (cached), `EnemyInfo`, `Standing`, `Roster`, `Leaderboard`, `Crew`/`CrewIndex`, `RulesText`, `PrintScore`, `PrintHelp` |
 | `Season.lua` | Monthly seasons, rank ladder, rank-up banner |
 | `Ledger.lua` | Gold pledges: storage, settlement (`L.Settle`), PLEDGE/PLEDGE_X/PAY sync, `/kos pledge` |
-| `Alerts.lua` | Pop-up banner + sound (`KOS.Toast`), Most Wanted spotted via nameplate/target/mouseover |
+| `Alerts.lua` | Pop-up banner + sound (`KOS.Toast`), Most Wanted / anyone on the list spotted via nameplate/target/mouseover, nameplate settings (`/kos nearby`) |
+| `Hunt.lua` | The Hunt: commitments shared with the crew, fresh sightings, the on-screen tracker |
+| `Profile.lua` | Enemy and player profile pages, status tags, board movement |
 | `UI.lua` | Shared widgets: `Panel`, `Button`, `Check`, `Input`, `List` (virtual scrolling), palette |
 | `Sync.lua` | Peer sync, version nudge, wire format (`WireMessage`, `Deserialize`) |
 | `Nameplates.lua` | The `[KOS]`/`[KOS +N]` badge on enemy nameplates |
 | `Tooltip.lua` | Tooltip line and target warning |
 | `Recent.lua` | Recent-enemies / "Who killed you?" window (multi-select, tag buttons), Revenge? prompt, engagement tracking (health at first hit), resurrect handling |
-| `Window.lua` | The main window (5 tabs: Hit List, Bounties, Ledger, Leaderboard, Settings), minimap button |
+| `Window.lua` | The main window (6 tabs: Hit List, Bounties, Hunt, Ledger, Leaderboard, Settings), minimap button |
 
 Settings are `GoopKOSDB.<name>Off` flags (default on).
 
 ## Server pieces
 
 - `apps/web/src/lib/ingest.ts`: upsert target, insert incident
-  (`on conflict (client_id) do update set death_id ... where death_id is null`).
+  (`on conflict (client_id)` upgrades a held copy: first death id and hp win, flags
+  only gain bits, dead only grows). Callers commit, then call `forgetAnalysis()`.
 - `targets.ts`: list query, plus `gangs()` for "ganks with".
 - `api/export`, `api/incidents`, `api/manual`, `api/targets`,
   `api/discord/{interactions,register,token}`, `api/helper/{config,download}`.
@@ -125,7 +145,8 @@ Settings are `GoopKOSDB.<name>Off` flags (default on).
 
 `kos_target` (name, name_key unique, class, level, status, first/last seen),
 `kos_incident` (target_id, kind, note, zone, occurred_at, reported_by, source,
-client_id unique, **death_id**, **flags**, **hp**, **dead**). Apply/migrate with `pnpm db:apply`.
+client_id unique, **death_id**, **flags**, **hp**, **dead**, **reporter_account**).
+Apply/migrate with `pnpm db:apply`. Pledges are not in the database yet (see pledges.md).
 
 ## Window data contract
 
@@ -134,4 +155,4 @@ threatTier, hatedTier, onBoard, boardRank, bounty, camps, last, zone, by, note,
 with}` for everyone with at least one non-revenge incident, Most Wanted first then
 by threat. `KOS:Leaderboard()` returns `{rows, ours, theirs, feed,
 me, myRank}`. The window only reads these, so changing the scoring means
-editing `Rivalry.lua` (and `rivalry.ts`), not the window.
+editing the engines (`Engine.lua`, `threat.ts`) and `Rivalry.lua`, not the window.

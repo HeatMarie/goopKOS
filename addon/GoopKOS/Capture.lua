@@ -36,6 +36,16 @@ local function isEnemyFaction(unit, guid)
 end
 KOS.IsEnemyFaction = isEnemyFaction
 
+--- True only when we KNOW this player is on our own side. The game cannot always
+--- say (it may hold nothing about a player you never targeted or saw a nameplate
+--- for), and then the answer is false: unknown is not friendly.
+function KOS.IsKnownFriendly(guid)
+  local mine = UnitFactionGroup("player")
+  local ok, _, _, _, race = pcall(GetPlayerInfoByGUID, guid)
+  local theirs = ok and race and RACE_FACTION[race] or nil
+  return theirs ~= nil and theirs == mine
+end
+
 -- Every chat line goes through here, so the voice stays in one place.
 local GOOP = "|cff7dff3aGoop|r "
 function KOS.Say(text) print(GOOP .. text) end
@@ -513,7 +523,9 @@ f:SetScript("OnEvent", function(_, event, arg1)
   end
 end)
 
+-- /goopkos is the same command: another addon may already own /kos.
 SLASH_GOOPKOS1 = "/kos"
+SLASH_GOOPKOS2 = "/goopkos"
 SlashCmdList.GOOPKOS = function(msg)
   msg = msg and msg:match("^%s*(.-)%s*$") or ""
 
@@ -622,7 +634,6 @@ SlashCmdList.GOOPKOS = function(msg)
     return
   end
 
-  -- Probe: can addons read Blizzard's Death Recap here? Run right after dying.
   -- Your last few deaths from WoW's death recap, cleaned up: each name once
   -- with a count, split into enemy players, friendly players and mobs.
   if msg == "recap" or msg == "deaths" then
@@ -717,6 +728,16 @@ SlashCmdList.GOOPKOS = function(msg)
       .. " | faction: " .. tostring(UnitFactionGroup("player"))
       .. " | guild: " .. tostring(GetGuildInfo("player"))
       .. " | sync channel: " .. (channel and ("sharing channel #" .. channel) or "NOT connected to the sharing channel"))
+    -- What the pop-ups depend on, for when someone says "nothing showed up".
+    local plates = KOS.Alerts and KOS.Alerts.EnemyPlatesOn()
+    local instance = IsInInstance and select(2, IsInInstance())
+    say("version " .. (KOS.VERSION or "?")
+      .. " | death window: " .. (GoopKOSDB.deathWindowOff and "OFF in Settings" or "on")
+      .. " | banners: " .. (GoopKOSDB.alertsOff and "OFF in Settings" or "on")
+      .. " | enemies seen lately: " .. #(KOS.RecentEnemies and KOS:RecentEnemies() or {})
+      .. " | enemy nameplates: " .. (plates == nil and "unknown" or (plates and "on" or "OFF (/kos nearby on)"))
+      .. " | death recap: " .. ((C_DeathRecap and C_DeathRecap.GetRecapEvents) and "available" or "not available")
+      .. ((instance == "pvp" or instance == "arena") and " | in a battleground: tracking is paused" or ""))
     return
   end
 

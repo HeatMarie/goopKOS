@@ -5,7 +5,8 @@
 - Keep the Vercel app; it is the Discord connection. The in-game window is an
   addition. (2026-12-01)
 - Ignore **battlegrounds and instances** for tracking. (Today: only battlegrounds
-  and arenas are skipped; extend to all instances. Not yet done.)
+  and arenas stop tracking; banners are quiet in every instance. Extending tracking to
+  all instances is on the roadmap.)
 - Build the **death id** properly end to end (done).
 - Build the **in-game window** with Hit List, Bounties, Leaderboard, Settings
   (done, v0.7.0).
@@ -13,6 +14,8 @@
 - Pledge UX must live in the **window, with buttons and presets, not typing**.
 - Pledges need **their own tables** (separate ledger, not incidents).
 - Wants **production-grade** quality throughout: tests, determinism, docs.
+- The README is for **players** (install and use); developer setup and project notes
+  live in docs/ (2026-12-02).
 - Dre's K/D-per-enemy idea is already how the game works.
 
 ## Decided 2026-12-01 (answers recorded in questions.md, built in rules-v1.md)
@@ -35,6 +38,17 @@
 - Real gold: yes. One claim per pledge, the amount can be raised; standing pledges
   30 days unless the pledger says no expiry; nothing private (public record);
   durations as recommended.
+
+## Built since (choices made while building; change them if the group disagrees)
+
+- **The Hunt** replaces the "I'm on it" claim: one hunt per person, lasts 2 hours, shared
+  with the crew, +3 bonus for finishing it, no lock on anyone else (0.9.5).
+- **"Month" instead of "season"** in everything players see (0.9.9). Season 1 is December 2026.
+- **Rank thresholds** (10, 30, 75, 150, 300 month points) are placeholders until a month of play.
+- **Colors:** pink = bounties and buttons, green = money and points, heat ramp = Threat,
+  cyan ramp = Hated (dev-notes.md).
+- **Entries from the sync channel are checked** before they are merged, because the
+  channel password is public (0.10.9).
 
 ## Open questions
 

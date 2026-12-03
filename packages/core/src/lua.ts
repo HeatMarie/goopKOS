@@ -154,6 +154,14 @@ function tokenize(src: string): Tok[] {
   return toks;
 }
 
+/**
+ * Store a parsed key. "__proto__" is skipped: assigning it would swap the
+ * object's prototype for whatever the file says, and the file is not trusted.
+ */
+function put(target: Record<string, LuaValue>, key: string, value: LuaValue): void {
+  if (key !== "__proto__") target[key] = value;
+}
+
 class Parser {
   private p = 0;
   private readonly toks: Tok[];
@@ -179,7 +187,7 @@ class Parser {
       if (this.peek().kind === ";") { this.next(); continue; }
       const name = this.expect("name");
       this.expect("=");
-      out[String(name.value)] = this.parseValue(0);
+      put(out, String(name.value), this.parseValue(0));
     }
     return out;
   }
@@ -217,7 +225,7 @@ class Parser {
         }
         this.expect("]");
         this.expect("=");
-        hash[String(keyTok.value)] = this.parseValue(depth);
+        put(hash, String(keyTok.value), this.parseValue(depth));
         hasHash = true;
         continue;
       }
@@ -225,7 +233,7 @@ class Parser {
       if (t.kind === "name" && this.toks[this.p + 1]?.kind === "=") {
         this.next();
         this.next();
-        hash[String(t.value)] = this.parseValue(depth);
+        put(hash, String(t.value), this.parseValue(depth));
         hasHash = true;
         continue;
       }
@@ -234,7 +242,7 @@ class Parser {
     }
 
     if (!hasHash) return array;
-    for (let k = 0; k < array.length; k++) hash[String(k + 1)] = array[k]!;
+    for (let k = 0; k < array.length; k++) put(hash, String(k + 1), array[k]!);
     return hash;
   }
 }

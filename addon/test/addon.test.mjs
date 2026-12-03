@@ -6,144 +6,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import fengari from "fengari";
+import { PRELUDE, UI_STUBS } from "./stubs.mjs";
+import { analyze } from "../../packages/core/src/index.ts";
+import { summarize } from "../../scripts/golden-update.mjs";
 
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = fengari;
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "GoopKOS");
 const src = (f) => readFileSync(join(dir, f), "utf8");
-
-const PRELUDE = `
-  printed = {}
-  function print(...)
-    local t = {}
-    for i = 1, select("#", ...) do t[#t + 1] = tostring((select(i, ...))) end
-    printed[#printed + 1] = (table.concat(t, " "):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
-  end
-
-  now = 1000000
-  function time() return now end
-
-  -- units[token] = { name=, faction=, player= }
-  units = { player = { name = "Me Myself", faction = "Alliance" } }
-  function UnitExists(u) return units[u] ~= nil end
-  function UnitIsPlayer(u) return units[u] and units[u].player ~= false end
-  function GetUnitName(u) return units[u] and units[u].name end
-  function UnitName(u) return units[u] and units[u].name end
-  function UnitFactionGroup(u) return u == "player" and "Alliance" or (units[u] and units[u].faction) end
-  function UnitClass() return "Rogue", "ROGUE" end
-  function UnitLevel() return 60 end
-  function GetZoneText() return "Barrens" end
-  function GetChannelName() return 0 end   -- not in the sync channel: sends just queue
-  C_Timer = { After = function() end }
-
-  handlers = {}
-  function CreateFrame()
-    local f = {}
-    function f:RegisterEvent() end
-    function f:SetScript(kind, fn) handlers[#handlers + 1] = { kind = kind, fn = fn } end
-    function f:HookScript() end
-    return f
-  end
-  SlashCmdList = {}
-
-  tooltipLines = {}
-  GameTooltip = {
-    tooltipUnit = nil,
-    GetUnit = function(self) return "x", self.tooltipUnit end,
-    AddLine = function(self, text, r, g, b, wrap) tooltipLines[#tooltipLines + 1] = text; tooltipWrap = wrap end,
-    Show = function() end,
-  }
-  local hooks = {}
-  function GameTooltip:HookScript(kind, fn) hooks[kind] = fn end
-  function runTooltip() hooks.OnTooltipSetUnit(GameTooltip) end
-
-  -- Fake Menu.ModifyMenu: remember the callbacks, let tests right-click.
-  menuHooks = {}
-  Menu = { ModifyMenu = function(tag, fn) menuHooks[tag] = fn end }
-  function UnitIsUnit(a, b) return units[a] ~= nil and units[a] == units[b] end
-  function rightClick(tag, unit)
-    menuItems = {}
-    local root = {
-      CreateDivider = function() end,
-      CreateTitle = function() end,
-      CreateButton = function(_, label, fn) menuItems[#menuItems + 1] = { label = label, fn = fn } end,
-    }
-    menuHooks[tag](nil, root, { unit = unit })
-  end
-
-  function loadAddonFile(code, name)
-    local fn = assert(load(code, name))
-    fn("GoopKOS", KOS)
-  end
-`;
-
-// A stand-in for WoW's frames: every method exists and chains, the few that
-// carry state (shown, text, scripts) really work, and every frame, text and
-// texture is recorded so a test can look at what the window drew.
-const UI_STUBS = `
-  allFrames, allText = {}, {}
-  local function stub(kind)
-    local o = { kind = kind, shown = true, text = "", scripts = {}, hooks = {} }
-    setmetatable(o, { __index = function(t, k)
-      if type(k) ~= "string" or not k:match("^%u") then return nil end   -- fields are plain, methods are Capitalised
-      if k == "SetScript" then return function(self, n, fn) self.scripts[n] = fn end end
-      if k == "GetScript" then return function(self, n) return self.scripts[n] end end
-      if k == "HookScript" then return function(self, n, fn) self.hooks[n] = fn end end
-      if k == "Show" then return function(self) self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end end
-      if k == "Hide" then return function(self) self.shown = false end end
-      if k == "IsShown" then return function(self) return self.shown end end
-      if k == "SetShown" then return function(self, v) if v then self:Show() else self:Hide() end end end
-      if k == "SetText" then return function(self, v) self.text = v or "" end end
-      if k == "GetText" then return function(self) return self.text end end
-      if k == "GetWidth" or k == "GetHeight" then return function() return 100 end end
-      if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
-      if k == "GetCenter" then return function() return 0, 0 end end
-      if k == "GetEffectiveScale" then return function() return 1 end end
-      if k == "HasFocus" then return function() return false end end
-      if k == "CreateFontString" then return function() local f = stub("text"); allText[#allText + 1] = f; return f end end
-      if k == "CreateTexture" then return function() return stub("texture") end end
-      return function(self) return self end
-    end })
-    return o
-  end
-  function CreateFrame(kind, name)
-    local f = stub(kind)
-    if name then _G[name] = f end
-    allFrames[#allFrames + 1] = f
-    return f
-  end
-  C_NamePlate = { GetNamePlateForUnit = function() return nil end, GetNamePlates = function() return {} end }
-  UIParent = stub("frame")
-  Minimap = stub("frame")
-  UISpecialFrames = {}
-  tinsert = table.insert
-  RAID_CLASS_COLORS = { ROGUE = { r = 1, g = 0.96, b = 0.41, colorStr = "fffff569" } }
-  STANDARD_TEXT_FONT = "x"
-  function GetCursorPosition() return 100, 100 end
-  function Ambiguate(n) return n end
-  function IsInInstance() return false, "none" end   -- the open world, unless a test says otherwise
-  hpPct = 100
-  function UnitHealth() return hpPct * 10 end
-  function UnitHealthMax() return 1000 end
-  function UnitIsDeadOrGhost(u) return units[u] ~= nil and units[u].dead == true end
-  function UnitAffectingCombat() return true end
-  -- Send a game event to every frame that listens (a frame that doesn't care just ignores it).
-  function fire(event, ...)
-    for _, f in ipairs(allFrames) do
-      if f.scripts.OnEvent then pcall(f.scripts.OnEvent, f, event, ...) end
-    end
-  end
-  function ReloadUI() reloaded = true end
-  function textOnScreen(needle)
-    for _, t in ipairs(allText) do
-      if t.shown then
-        if t.text:find(needle, 1, true) then return t.text end
-        local plain = t.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-        if plain:find(needle, 1, true) then return plain end
-      end
-    end
-    return nil
-  end
-`;
 
 function boot(opts = {}) {
   const L = lauxlib.luaL_newstate();
@@ -931,6 +800,73 @@ test("Lua engine reproduces every golden vector (the addon and the site agree)",
     t.run(`local events = ${lit(v.events)}
       local d = differ(summarize(KOS.Engine.analyze(events, ${v.asOf})), ${lit(v.expect)}, ${JSON.stringify(v.name)})
       assert(d == nil, d)`);
+  }
+});
+
+/** A small seeded random number generator, so a failure can be replayed from its seed. */
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(a ^ (a >>> 15), 1 | a);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * A made-up history built to hit the awkward cases: a few enemies and victims so
+ * camps and boards form, names that differ only in case and spacing, events at
+ * the very same second, health right on the pounce steps, camp tags with and
+ * without a time dead, hunted revenges, and events after the "as of" time.
+ */
+function randomHistory(seed) {
+  const rnd = seeded(seed);
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const enemies = ["Gank Face", "gank  face", "Stab Stab", "Bad Orc", "Mean Troll", "Cow Man", "Elf Blood", "Gob Lin", " Ninth One "];
+  const us = ["Heat", "heat", "Dre", "Pal", "Ann Marie", "Bob"];
+  const start = 1_780_000_000;
+  const spanDays = pick([1, 20, 120]);
+  const events = [];
+  let t = start;
+  const count = 20 + Math.floor(rnd() * 100);
+  for (let i = 0; i < count; i++) {
+    // Mostly small gaps (camps), sometimes the same second, sometimes days.
+    t += pick([0, 0, 30, 400, 1700, 1800, 1801, 5000, Math.floor(rnd() * spanDays * 86400 / count * 3)]);
+    const kind = rnd() < 0.25 ? "revenge" : pick(["killed_me", "ganked"]);
+    const e = { clientId: `c-${pick(["a", "b"])}-${i % 7 === 0 ? 0 : i}`, name: pick(enemies), kind, reportedBy: pick(us), occurredAt: t };
+    if (rnd() < 0.4) e.flags = Math.floor(rnd() * 8);
+    if (rnd() < 0.4) e.hp = pick([0, 9, 10, 19, 20, 29, 30, 39, 40, 41, 100]);
+    if (rnd() < 0.3) e.dead = pick([0, 1, 599, 600, 3599, 3600, 3601, 86400]);
+    events.push(e);
+  }
+  // Shuffle: the engines must not depend on the order incidents arrive in.
+  for (let i = events.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [events[i], events[j]] = [events[j], events[i]];
+  }
+  const asOf = pick([t, t + 1, t + 86400 * 14, t + 86400 * 200, start + Math.floor((t - start) / 2)]);
+  return { events, asOf };
+}
+
+test("simulation: the Lua and TypeScript engines agree on 150 random histories", () => {
+  const t = boot();
+  t.run(GOLDEN_LUA);
+  for (let seed = 1; seed <= 150; seed++) {
+    const { events, asOf } = randomHistory(seed);
+    const expect = summarize(analyze(events, asOf));
+    t.run(`local events = ${lit(events)}
+      local d = differ(summarize(KOS.Engine.analyze(events, ${asOf})), ${lit(expect)}, "seed ${seed}")
+      assert(d == nil, d)`);
+  }
+});
+
+test("simulation: the same incidents in any order give the same answer", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const { events, asOf } = randomHistory(seed);
+    const forwards = summarize(analyze(events, asOf));
+    const backwards = summarize(analyze([...events].reverse(), asOf));
+    assert.deepEqual(backwards, forwards, `seed ${seed}`);
   }
 });
 
@@ -2171,6 +2107,67 @@ test("who is who: we announce ourselves at login, and tell late joiners everyone
     assert(GoopKOSDB.accounts["me myself"], "still learned locally")`);
 });
 
+test("login: the identity is announced once the BattleTag is ready, and retried a few times until then", () => {
+  const t = boot({ ui: true });
+  t.run(`
+    sent = {}
+    C_ChatInfo = { SendAddonMessage = function(_, msg) sent[#sent + 1] = msg end }
+    function GetChannelName() return 7 end
+
+    -- No tag yet: nothing is sent and one retry is waiting.
+    local retries = {}
+    C_Timer = { After = function(secs, fn) if secs == 5 then retries[#retries + 1] = fn end end }
+    BNGetInfo = nil
+    KOS:AnnounceIdentityRetry()
+    assert(#sent == 0 and #retries == 1, "waits for the tag")
+
+    -- The tag arrives: the retry announces it and does not schedule another.
+    BNGetInfo = function() return 1, "Me#1000" end
+    table.remove(retries, 1)()
+    assert(#retries == 0, "done once announced")
+    assert(sent[1] and sent[1]:find("Me#1000", 1, true), tostring(sent[1]))
+
+    -- A client that never has a tag gives up after a handful of tries.
+    sent, BNGetInfo = {}, nil
+    local asked = 0
+    C_Timer = { After = function(secs, fn) if secs == 5 then asked = asked + 1; fn() end end }
+    KOS:AnnounceIdentityRetry()
+    assert(asked == 6, "tried " .. asked .. " times")
+    assert(#sent == 0)`);
+});
+
+test("sync: entries from friends that are not real are dropped; impossible numbers are cleared, the rest kept", () => {
+  const t = boot({ ui: true });
+  t.run(`
+    local function peer(e)
+      fire("CHAT_MSG_ADDON", "GOOPKOS", KOS.WireMessage("NEW", e), "CHANNEL", "Pal-Realm")
+    end
+    local base = { name = "Zzz", kind = "killed_me", occurredAt = now, reportedBy = "Pal" }
+    local function with(id, extra)
+      local e = { clientId = id }
+      for k, v in pairs(base) do e[k] = v end
+      for k, v in pairs(extra) do e[k] = v end
+      return e
+    end
+
+    -- Not a real kind, or a time a day or more in the future: dropped.
+    peer(with("bad-kind", { kind = "bogus" }))
+    peer(with("bad-future", { occurredAt = now + 90000 }))
+    assert(not KOS.byClientId["bad-kind"], "unknown kind dropped")
+    assert(not KOS.byClientId["bad-future"], "future time dropped")
+
+    -- Numbers outside their range are cleared, like the website does; the kill stays.
+    peer(with("odd-numbers", { flags = 999, hp = 500, dead = 999999, level = 500 }))
+    local e = KOS.byClientId["odd-numbers"]
+    assert(e, "the kill itself is kept")
+    assert(e.flags == nil and e.hp == nil and e.dead == nil and e.level == nil, "impossible numbers cleared")
+
+    -- Sane numbers pass through untouched.
+    peer(with("good", { flags = 1, hp = 20, dead = 600, level = 60 }))
+    local g = KOS.byClientId["good"]
+    assert(g and g.flags == 1 and g.hp == 20 and g.dead == 600 and g.level == 60, "sane entry unchanged")`);
+});
+
 // ---------------------------------------------------------------------------
 // The hunt: a commitment
 // ---------------------------------------------------------------------------
@@ -2292,7 +2289,7 @@ test("hunt: the tracker exists only while somebody hunts, shows live status and 
     assert(GoopKOSHunt == nil or GoopKOSHunt.shown == false, "no hunt, no tracker")
 
     H.Commit("Ccc")
-    assert(GoopKOSHunt.shown and textOnScreen("THE HUNT") and textOnScreen("no sign of them"))
+    assert(GoopKOSHunt.shown and textOnScreen("THE HUNT") and textOnScreen("no sign"))
     now = now + 300
     H.Refresh()
     assert(textOnScreen("hunting 5m"))

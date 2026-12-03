@@ -322,7 +322,7 @@ end
 function KOS:PrintHelp()
   KOS.Say("GoopKOS " .. (KOS.VERSION or "?") .. "  " .. GREY .. "/kos <command>|r")
   local rows = {
-    { "/kos open", "the GoopKOS window (also the minimap button)" },
+    { "/kos open", "the GoopKOS window (also the minimap button). /goopkos works too, if another addon took /kos" },
     { "/kos bounties|leaderboard|settings", "open the window on that tab" },
     { "/kos [note]", "log your target (they got us)" },
     { "/kos add Name [note]", "log someone by name" },

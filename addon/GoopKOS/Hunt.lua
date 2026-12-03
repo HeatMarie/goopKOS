@@ -420,7 +420,7 @@ function H.Refresh()
           .. (row.where and ("  " .. HEX.cyan .. row.where .. "|r") or ""))
       else
         c = row.mine and C.pink or C.dim
-        r.sub:SetText(HEX.grey .. "hunting " .. duration(now - row.since) .. "  ·  no sign of them  ·  "
+        r.sub:SetText(HEX.grey .. "hunting " .. duration(now - row.since) .. "  ·  no sign  ·  "
           .. duration(row.exp - now) .. " left|r")
       end
       r.stripe:SetColorTexture(c[1], c[2], c[3], 1)

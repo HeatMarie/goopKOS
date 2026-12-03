@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { key, nameKey, validateIncident, type Enemy } from "@goopkos/core";
 import { db } from "@/lib/db";
 import { insertIncident } from "@/lib/ingest";
-import { loadAnalysis } from "@/lib/engine";
+import { forgetAnalysis, loadAnalysis } from "@/lib/engine";
 import { className } from "@/lib/classes";
 import {
   EPHEMERAL, InteractionType, ResponseType, reporterName, subcommand, verifyDiscord,
@@ -138,6 +138,7 @@ async function add(i: Interaction): Promise<NextResponse> {
     await client.query("begin");
     await insertIncident(client, incident, "discord");
     await client.query("commit");
+    forgetAnalysis();
   } catch (err) {
     await client.query("rollback");
     console.error("[discord add]", err);

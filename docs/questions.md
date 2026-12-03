@@ -4,9 +4,11 @@
 under it when decided, then move the decision to [decisions.md](decisions.md).
 Each question has my recommendation so you can just say "go with yours".
 
-Last updated: 2026-12-01. **A to E were answered by the owner and are recorded in
+Last updated: 2026-12-02. **A to E were answered by the owner and are recorded in
 [rules-v1.md](rules-v1.md) (built) and [roadmap.md](roadmap.md) (what is left to build).**
-Only the follow-ups below, and section F, are still open.
+Only the follow-ups below (N1 to N7), and section F, are still open. Nothing built
+since 12-01 has needed a new answer; the placeholder rank thresholds (N5) are the next
+numbers to settle.
 
 Legend: **[blocks]** = needed before that part can be built. Design docs:
 [game-design.md](game-design.md) sections 2.9 to 2.11, [pledges.md](pledges.md).
@@ -226,8 +228,9 @@ want.
   long you were dead.
 - [ ] **F4. Mailbox.** Can the addon read who sent gold and how much when you
   open the mailbox? That would let it suggest "mark as paid".
-- [ ] **F5. The new window.** Open it (`/kos open`), try every tab, the minimap
-  skull and the settings. Report anything overlapping or ugly.
+- [ ] **F5. The window and the new tabs.** Open it (`/kos open`), try every tab (Hit
+  List, Bounties, Hunt, Ledger, Leaderboard, Settings), the minimap skull and the
+  settings. Report anything overlapping or ugly, with a screenshot.
 - [x] BattleTag: `BNGetInfo()` works. Done.
 
 ## G. Things only you can do (not questions)
