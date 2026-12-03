@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import fengari from "fengari";
 import { PRELUDE, UI_STUBS } from "./stubs.mjs";
+import { analyze } from "../../packages/core/src/index.ts";
+import { summarize } from "../../scripts/golden-update.mjs";
 
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = fengari;
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "GoopKOS");
@@ -798,6 +800,73 @@ test("Lua engine reproduces every golden vector (the addon and the site agree)",
     t.run(`local events = ${lit(v.events)}
       local d = differ(summarize(KOS.Engine.analyze(events, ${v.asOf})), ${lit(v.expect)}, ${JSON.stringify(v.name)})
       assert(d == nil, d)`);
+  }
+});
+
+/** A small seeded random number generator, so a failure can be replayed from its seed. */
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(a ^ (a >>> 15), 1 | a);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * A made-up history built to hit the awkward cases: a few enemies and victims so
+ * camps and boards form, names that differ only in case and spacing, events at
+ * the very same second, health right on the pounce steps, camp tags with and
+ * without a time dead, hunted revenges, and events after the "as of" time.
+ */
+function randomHistory(seed) {
+  const rnd = seeded(seed);
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const enemies = ["Gank Face", "gank  face", "Stab Stab", "Bad Orc", "Mean Troll", "Cow Man", "Elf Blood", "Gob Lin", " Ninth One "];
+  const us = ["Heat", "heat", "Dre", "Pal", "Ann Marie", "Bob"];
+  const start = 1_780_000_000;
+  const spanDays = pick([1, 20, 120]);
+  const events = [];
+  let t = start;
+  const count = 20 + Math.floor(rnd() * 100);
+  for (let i = 0; i < count; i++) {
+    // Mostly small gaps (camps), sometimes the same second, sometimes days.
+    t += pick([0, 0, 30, 400, 1700, 1800, 1801, 5000, Math.floor(rnd() * spanDays * 86400 / count * 3)]);
+    const kind = rnd() < 0.25 ? "revenge" : pick(["killed_me", "ganked"]);
+    const e = { clientId: `c-${pick(["a", "b"])}-${i % 7 === 0 ? 0 : i}`, name: pick(enemies), kind, reportedBy: pick(us), occurredAt: t };
+    if (rnd() < 0.4) e.flags = Math.floor(rnd() * 8);
+    if (rnd() < 0.4) e.hp = pick([0, 9, 10, 19, 20, 29, 30, 39, 40, 41, 100]);
+    if (rnd() < 0.3) e.dead = pick([0, 1, 599, 600, 3599, 3600, 3601, 86400]);
+    events.push(e);
+  }
+  // Shuffle: the engines must not depend on the order incidents arrive in.
+  for (let i = events.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [events[i], events[j]] = [events[j], events[i]];
+  }
+  const asOf = pick([t, t + 1, t + 86400 * 14, t + 86400 * 200, start + Math.floor((t - start) / 2)]);
+  return { events, asOf };
+}
+
+test("simulation: the Lua and TypeScript engines agree on 150 random histories", () => {
+  const t = boot();
+  t.run(GOLDEN_LUA);
+  for (let seed = 1; seed <= 150; seed++) {
+    const { events, asOf } = randomHistory(seed);
+    const expect = summarize(analyze(events, asOf));
+    t.run(`local events = ${lit(events)}
+      local d = differ(summarize(KOS.Engine.analyze(events, ${asOf})), ${lit(expect)}, "seed ${seed}")
+      assert(d == nil, d)`);
+  }
+});
+
+test("simulation: the same incidents in any order give the same answer", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const { events, asOf } = randomHistory(seed);
+    const forwards = summarize(analyze(events, asOf));
+    const backwards = summarize(analyze([...events].reverse(), asOf));
+    assert.deepEqual(backwards, forwards, `seed ${seed}`);
   }
 });
 
@@ -2220,7 +2289,7 @@ test("hunt: the tracker exists only while somebody hunts, shows live status and 
     assert(GoopKOSHunt == nil or GoopKOSHunt.shown == false, "no hunt, no tracker")
 
     H.Commit("Ccc")
-    assert(GoopKOSHunt.shown and textOnScreen("THE HUNT") and textOnScreen("no sign of them"))
+    assert(GoopKOSHunt.shown and textOnScreen("THE HUNT") and textOnScreen("no sign"))
     now = now + 300
     H.Refresh()
     assert(textOnScreen("hunting 5m"))

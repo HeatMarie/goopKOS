@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { forgetAnalysis } from "@/lib/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +25,7 @@ export async function DELETE(
     if (res.rowCount === 0) {
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
+    forgetAnalysis();   // their paybacks must leave the leaderboard with them
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[delete]", err);

@@ -9,6 +9,8 @@
 //   * an error in an event handler, a timer or a click is collected, not hidden
 //   * saved data starts as nil, like a fresh install, and the files load in TOC order
 //   * timers run when the test says so
+//   * every SetPoint and SetSize is recorded, so a test can work out where a
+//     region ends up and catch one that falls outside its window
 // WoW hides Lua errors from players by default, so anything this suite catches
 // would otherwise reach us as "the window does not show up".
 import test from "node:test";
@@ -45,7 +47,7 @@ const STRICT = String.raw`
   local function num(v, what) if type(v) ~= "number" or v ~= v then error("bad " .. what .. ": " .. tostring(v), 3) end end
 
   local function make(kind, allowed, parent)
-    local o = { kind = kind, shown = true, text = "", scripts = {}, parent = parent, points = 0 }
+    local o = { kind = kind, shown = true, text = "", scripts = {}, parent = parent, points = 0, pts = {}, wrap = true }
     local impl = {}
     function impl.SetScript(self, n, fn)
       if not (SCRIPTS[kind] or SCRIPTS.Frame)[n] then error(kind .. " has no script " .. tostring(n), 2) end
@@ -68,8 +70,8 @@ const STRICT = String.raw`
     function impl.GetFrameLevel() return 1 end
     function impl.HasFocus() return false end
     function impl.GetParent(self) return self.parent end
-    function impl.ClearAllPoints(self) self.points = 0 end
-    function impl.SetAllPoints(self) self.points = 1 end
+    function impl.ClearAllPoints(self) self.points = 0; self.pts = {}; self.all = nil end
+    function impl.SetAllPoints(self, rel) self.points = 1; self.all = rel or self.parent end
     function impl.SetPoint(self, point, a, b, c, d)
       if not POINTS[point] then error("SetPoint: bad point " .. tostring(point), 2) end
       local rest = { a, b, c, d }
@@ -81,24 +83,29 @@ const STRICT = String.raw`
       elseif type(rest[i]) == "string" then error("SetPoint: relativeTo given as a string name: " .. rest[i], 2) end
       for j = i, 4 do if rest[j] ~= nil then num(rest[j], "SetPoint offset") end end
       self.points = self.points + 1
+      local relF = type(a) == "table" and a or self.parent
+      local relP = type(a) == "table" and (type(b) == "string" and b or point) or point
+      self.pts[#self.pts + 1] = { point, relF, relP, rest[i] or 0, rest[i + 1] or 0 }
     end
-    function impl.SetSize(self, w, h) num(w, "width"); num(h, "height") end
-    function impl.SetWidth(self, w) num(w, "width") end
-    function impl.SetHeight(self, h) num(h, "height") end
+    function impl.SetSize(self, w, h) num(w, "width"); num(h, "height"); self.w, self.h = w, h end
+    function impl.SetWidth(self, w) num(w, "width"); self.w = w end
+    function impl.SetHeight(self, h) num(h, "height"); self.h = h end
     function impl.SetAlpha(self, a) num(a, "alpha") end
     function impl.SetTextColor(self, r, g, b, a) num(r, "r"); num(g, "g"); num(b, "b") end
     function impl.SetColorTexture(self, r, g, b, a) num(r, "r"); num(g, "g"); num(b, "b") end
     function impl.SetBackdropColor(self, r, g, b, a) num(r, "r"); num(g, "g"); num(b, "b") end
     function impl.SetBackdropBorderColor(self, r, g, b, a) num(r, "r"); num(g, "g"); num(b, "b") end
     function impl.SetFrameLevel(self, n) num(n, "level") end
-    function impl.SetJustifyH(self, v) if v ~= "LEFT" and v ~= "RIGHT" and v ~= "CENTER" then error("SetJustifyH " .. tostring(v), 2) end end
+    function impl.SetWordWrap(self, v) self.wrap = v end
+    function impl.SetJustifyH(self, v) self.justify = v; if v ~= "LEFT" and v ~= "RIGHT" and v ~= "CENTER" then error("SetJustifyH " .. tostring(v), 2) end end
     function impl.SetJustifyV(self, v) if v ~= "TOP" and v ~= "BOTTOM" and v ~= "MIDDLE" then error("SetJustifyV " .. tostring(v), 2) end end
     function impl.SetFrameStrata(self, v) local ok = { BACKGROUND=1,LOW=1,MEDIUM=1,HIGH=1,DIALOG=1,FULLSCREEN=1,FULLSCREEN_DIALOG=1,TOOLTIP=1 } if not ok[v] then error("strata " .. tostring(v), 2) end end
     function impl.CreateFontString(self, name, layer, font)
       if font ~= nil and not FONTS[font] then error("CreateFontString: unknown font " .. tostring(font), 2) end
-      local f = make("FontString", set(REGION, TEXT), self); f.hasFont = font ~= nil; allText[#allText + 1] = f; return f end
+      local f = make("FontString", set(REGION, TEXT), self); f.hasFont = font ~= nil; f.font = font; allText[#allText + 1] = f; return f end
     function impl.CreateTexture(self) return make("Texture", set(REGION, TEX), self) end
     function impl.SetFont(self, file, size) if type(file) ~= "string" then error("SetFont: no font file", 2) end num(size, "font size"); self.hasFont = true end
+    allRegions = allRegions or {}; allRegions[#allRegions + 1] = o
     setmetatable(o, { __index = function(t, k)
       if type(k) ~= "string" or not k:match("^%u") then return nil end
       if not allowed[k] then return nil end   -- real client: attempt to call method (a nil value)
@@ -124,6 +131,58 @@ const STRICT = String.raw`
   local plates = {}
   C_NamePlate = { GetNamePlateForUnit = function(u) if units[u] and u:match("^nameplate") then plates[u] = plates[u] or CreateFrame("Frame"); return plates[u] end end,
                   GetNamePlates = function() local t = {} for u, p in pairs(plates) do p.namePlateUnitToken = u; t[#t+1] = p end return t end }
+  -- ---- a small layout engine: where does each region end up, in window coordinates
+  local CHAR = { GameFontNormalLarge = 8.2, GameFontNormal = 6.6, GameFontHighlight = 6.6, GameFontDisable = 6.6, GameFontNormalSmall = 5.6, GameFontHighlightSmall = 5.6 }
+  local LINE = { GameFontNormalLarge = 16, GameFontNormal = 12, GameFontHighlight = 12, GameFontDisable = 12, GameFontNormalSmall = 10, GameFontHighlightSmall = 10 }
+  function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  local function natural(o)   -- width and height a FontString wants
+    local cw, lh = CHAR[o.font] or 6.6, LINE[o.font] or 12
+    local widest, lines = 0, 0
+    for line in (plain(o.text) .. "\n"):gmatch("(.-)\n") do
+      local w = #line * cw
+      if o.w and o.wrap and w > o.w then lines = lines + math.ceil(w / o.w); w = o.w else lines = lines + 1 end
+      if w > widest then widest = w end
+    end
+    return widest, lines * lh
+  end
+  function rectOf(o, depth)
+    depth = depth or 0
+    if depth > 20 or not o then return nil end
+    if o == UIParent then return { l = 0, r = 2000, t = 0, b = -2000 } end
+    if o.all then return rectOf(o.all, depth + 1) end
+    local w, h = o.w, o.h
+    local nw, nh
+    if o.kind == "FontString" then nw, nh = natural(o); h = h or nh end
+    local c = {}
+    for _, p in ipairs(o.pts) do
+      local r = rectOf(p[2], depth + 1)
+      if not r then return nil end
+      local rp, x, y = p[3], p[4], p[5]
+      local ax = rp:find("LEFT") and r.l or (rp:find("RIGHT") and r.r or (r.l + r.r) / 2)
+      local ay = rp:find("TOP") and r.t or (rp:find("BOTTOM") and r.b or (r.t + r.b) / 2)
+      ax, ay = ax + x, ay + y
+      local pt = p[1]
+      if pt:find("LEFT") then c.l = ax elseif pt:find("RIGHT") then c.r = ax else c.cx = ax end
+      if pt:find("TOP") then c.t = ay elseif pt:find("BOTTOM") then c.b = ay else c.cy = ay end
+    end
+    if #o.pts == 0 then return nil end
+    if c.l and c.r then w = c.r - c.l end
+    if c.t and c.b then h = c.t - c.b end
+    w = w or nw; if not w or not h then return nil end
+    local shownW = (o.kind == "FontString" and nw and not (c.l and c.r)) and math.min(w, nw) or w   -- the ink, not the box
+    local l = c.l or (c.r and c.r - w) or (c.cx and c.cx - w / 2)
+    local t = c.t or (c.b and c.b + h) or (c.cy and c.cy + h / 2)
+    if not l or not t then return nil end
+    local ink = { l = l, r = l + w, t = t, b = t - h }
+    if o.kind == "FontString" then
+      -- the text sits at one side of its box
+      if o.justify == "RIGHT" then ink.l = ink.r - shownW elseif o.justify == "CENTER" then local m = (l + l + w) / 2; ink.l, ink.r = m - shownW / 2, m + shownW / 2 else ink.r = l + shownW end
+      ink.cut = (not o.wrap) and o.w and nw and (#plain(o.text) * (CHAR[o.font] or 6.6)) > o.w + 1 or false
+      ink.over = o.wrap and o.h and nh and nh > o.h + 1 or false
+    end
+    return ink
+  end
+  allRegions = allRegions or {}
   errors = {}
   function fire(event, ...)
     for _, f in ipairs(allFrames) do
@@ -470,5 +529,65 @@ test("a window that fails to build says so in chat and works again once the caus
   assert.ok(t.printed().some((l) => /could not be built.*boom again/.test(l)), t.printed().join("\n"));
   t.run(`CreateFrame = realCreateFrame; slash("death")
     assert(GoopKOSRecentWindow:IsShown(), "and the death window builds once it can")`);
+  assert.deepEqual(t.errors(), []);
+});
+
+/** Every visible region under a window that ends up outside it, as text. */
+const OUTSIDE = (windowName) => `
+  local win = _G["${windowName}"]
+  local frame = rectOf(win)
+  outside = {}
+  local function under(o) local p = o; while p do if p == win then return true end p = p.parent end return false end
+  for _, o in ipairs(allRegions) do
+    if o ~= win and under(o) and o:IsVisible() and (o.kind ~= "FontString" or plain(o.text) ~= "") then
+      local r = rectOf(o)
+      if r and (r.l < frame.l - 1 or r.r > frame.r + 1 or r.t > frame.t + 1 or r.b < frame.b - 1) then
+        outside[#outside + 1] = (o.kind == "FontString" and plain(o.text):sub(1, 50) or o.kind)
+          .. string.format(" [%d..%d across, %d..%d down; the window is %d by %d]",
+            r.l - frame.l, r.r - frame.l, frame.t - r.t, frame.t - r.b, frame.r - frame.l, frame.t - frame.b)
+      end
+    end
+  end
+`;
+
+test("layout: nothing on any tab, with an empty or a full list, falls outside the window", () => {
+  const t = boot();
+  const outside = () => {
+    t.run(OUTSIDE("GoopKOSMainWindow"));
+    const n = Number(t.str("#outside"));
+    return Array.from({ length: n }, (_, i) => t.str(`outside[${i + 1}]`));
+  };
+  for (const pass of ["empty", "full"]) {
+    if (pass === "full") t.run(SOME_HISTORY);
+    for (const key of Object.keys(TABS)) {
+      t.run(`if GoopKOSMainWindow and GoopKOSMainWindow:IsShown() then GoopKOSMainWindow:Hide() end
+        KOS:ToggleWindow("${key}"); tick()
+        -- select the first row, so the detail text and the buttons under the list are filled in
+        for _, f in ipairs(allFrames) do if f.kind == "Button" and f.item and f:IsVisible() then f.scripts.OnClick(f); break end end`);
+      assert.deepEqual(outside(), [], `${key} tab, ${pass} list`);
+    }
+  }
+  assert.deepEqual(t.errors(), []);
+});
+
+test("layout: the death window, the Revenge? box, the hunt tracker, banners and profiles stay inside their frames", () => {
+  const t = boot();
+  t.run(SOME_HISTORY);
+  const check = (name, code) => {
+    t.run(code);
+    t.run(OUTSIDE(name));
+    const n = Number(t.str("#outside"));
+    assert.deepEqual(Array.from({ length: n }, (_, i) => t.str(`outside[${i + 1}]`)), [], name);
+  };
+  check("GoopKOSRecentWindow", `units.target = { name = "Gank Face", faction = "Horde" }; fire("PLAYER_TARGET_CHANGED")
+    units.nameplate1 = { name = "Stabby Mcstabface Longname", faction = "Horde" }; fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    fire("PLAYER_DEAD"); runTimers(1)`);
+  check("GoopKOSRecentWindow", `GoopKOSRecentWindow:Hide(); slash("recent")`);
+  check("GoopKOSRevengePrompt", `units.target = { name = "Gank Face", faction = "Horde", dead = true }
+    fire("PLAYER_REGEN_DISABLED"); fire("PLAYER_TARGET_CHANGED")`);
+  check("GoopKOSHunt", `KOS.Hunt.Refresh()`);
+  check("GoopKOSToast", `KOS.Toast("MOST WANTED  #1", "Example Enemy With A Long Name    +12 pts    25g in gold", "alert"); tick()`);
+  check("GoopKOSProfileWindow", `KOS.Profile.ShowEnemy("Gank Face"); tick()`);
+  check("GoopKOSProfileWindow", `KOS.Profile.ShowPlayer(KOS:Leaderboard("players", "all").rows[1]); tick()`);
   assert.deepEqual(t.errors(), []);
 });

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-03. Addon version **0.10.11**. `main` holds 0.10.8; the branch
+Last updated: 2026-12-03. Addon version **0.10.12**. `main` holds 0.10.8; the branch
 `claude/great-babbage-az3gvq` holds the code-review fixes (0.10.9) and the pop-up
 fixes (0.10.10) below, with every test passing.
 
@@ -90,6 +90,31 @@ found, and fixed:
 Not verifiable from here: anything specific to that player's game client. Ask them for
 the output of `/kos status` (or `/goopkos status`) and any red GoopKOS line in chat.
 
+## Second code review, 2026-12-03 (addon 0.10.12)
+
+With the tests runnable, a second pass used the code itself rather than only reading it:
+fuzzing the sync handler and the slash commands (no crashes), a check for leaked globals
+(none), 150 random histories through both scoring engines (they agree, in any order), a
+type check of the watcher, helper and core (clean), and a layout check that works out
+where every region lands. Found and fixed:
+
+- [x] **Settings tab:** with 12 options the status text ran 42px below the window and over
+  the buttons. Rows now share the space above the buttons.
+- [x] **Hunt tab:** the help text on the card was cut in half and the hint under the list ran
+  past the right edge. Both now wrap inside the window. Hunt tracker line shortened to fit.
+- [x] **Ledger tab:** the "nothing here yet" message was cut off and sat on the note above it.
+- [x] **Hit List:** the detail text had room for four lines of a possible five.
+- [x] **Website:** adding someone already on the list in different capitals ("gank face")
+  renamed them everywhere, including in the game through `WebData.lua`. The form now keeps
+  the list's spelling, as the Discord command already did.
+- [x] **Website:** removing someone left their paybacks on the leaderboard for up to 10 seconds.
+- [x] New tests: the two engines on random histories (the "simulation test" from the
+  roadmap), and layout checks for every tab and pop-up.
+
+Not done: a database test for the website's API. It needs a new dev dependency
+(`@electric-sql/pglite`), which was not added without the owner's say-so. The web fix above
+reuses the exact query the Discord command already runs, but is not covered by a test.
+
 ## The helper program, 2026-12-03
 
 Built here and run end to end against a stand-in site and a stand-in WoW folder:
@@ -106,7 +131,7 @@ are hidden, and the build workflow has never run. See "Blocked on the owner".
 ## Blocked on the owner
 
 - [ ] **Merge the branch** `claude/great-babbage-az3gvq` into `main` and deploy, so the
-  site serves the 0.10.11 zip.
+  site serves the 0.10.12 zip.
 - [ ] **Launch the helper program:** run the **Build the GoopKOS program** workflow by
   hand once (Actions tab) and try the Windows build on a real PC, then push the tag
   `helper-v0.1.0` to publish it. Check `GOOPKOS_HELPER_KEY` is set in Vercel
@@ -116,7 +141,7 @@ are hidden, and the build workflow has never run. See "Blocked on the owner".
   code reads them.
 - [ ] **Restart `pnpm watch`** so it loads the new shared code.
 - [ ] **Deploy to Vercel** after `db:apply`.
-- [ ] **Try 0.10.11 in game**: `/kos version`, then log in with a friend online and check
+- [ ] **Try 0.10.12 in game**: `/kos version`, then log in with a friend online and check
   `/kos status` says the sharing channel is connected and that you see "sharing N KOS
   entries" a few seconds after login. Report layout problems with a screenshot: the window is only
   tested against stand-in frames.

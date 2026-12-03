@@ -98,8 +98,8 @@ Quality work that is not a feature. Most are small.
   `pnpm test`, `pnpm typecheck` and `pnpm rules:check` on push and pull request.
 - [ ] **Commit the SQL check as a real test.** The PGlite script that verified the schema,
   upsert, `ganksWith` and export queries lives outside the repo.
-- [ ] **A simulation test:** random months of events; assert the Lua and TypeScript engines
-  agree and the result is deterministic.
+- [x] **A simulation test:** 150 random histories through both engines, and the same
+  incidents in any order (`addon/test/addon.test.mjs`).
 - [ ] **Hit List redraw cost.** Each visible row builds a full enemy profile (scans every
   incident, rebuilds the crew index) on every redraw and scroll. Compute only the status
   badge, or cache profiles by data version.

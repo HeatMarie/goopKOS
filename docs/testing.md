@@ -34,7 +34,10 @@ they run as TypeScript directly.
   and double-clicks every button, scrolls and types, with an empty list and a full one;
   runs the death window (enemies seen, nobody seen, late recap, monsters only, a used
   recap), banners, nameplate tags, the tooltip, the Revenge? box and the slash commands;
-  and checks that a window that fails to build says so in chat. The fake API both suites
+  checks that a window that fails to build says so in chat; and works out where every
+  region lands (it records `SetPoint` and `SetSize`) to catch anything that falls outside
+  its window. That last part measures positions, not looks: fonts and colours still need
+  a screenshot from the game. The fake API both suites
   share is in `addon/test/stubs.mjs`.
 - **`addon/test/lint.test.mjs`**: static checks, no Lua interpreter needed. Every
   `KOS:Method()` / `KOS.Func()` / `KOS.Module.Func()` that is called is defined somewhere (a call
@@ -79,7 +82,7 @@ repeat: install `@electric-sql/pglite` somewhere outside the repo and replay
 - [x] Golden vectors shared between Lua and TypeScript scoring.
 - [x] Ledger/pledge settlement tests (in `addon.test.mjs`).
 - [ ] A committed SQL test (the PGlite script) so the schema/queries are guarded.
-- [ ] A simulation test: random season of events, assert determinism and that Lua
+- [x] A simulation test: random histories, assert determinism and that Lua
   and TS replay agree.
 - [ ] Tests for `apps/web` (ingest, `listTargets`, the Discord handlers): none yet.
 - [ ] CI that runs `pnpm test`, `pnpm typecheck` and `pnpm rules:check` on every push.
@@ -89,7 +92,7 @@ repeat: install `@electric-sql/pglite` somewhere outside the repo and replay
 
 Restart WoW first (new files). Then:
 (`BNGetInfo()` is already confirmed: it works, the BattleTag is the second value.)
-1. `/kos version` says 0.10.11. `/kos open` opens the window; try every tab.
+1. `/kos version` says 0.10.12. `/kos open` opens the window; try every tab.
    A few seconds after login `/kos status` should say the sharing channel is connected.
 2. Minimap skull appears; click, right-click, drag.
 3. Target or mouse over a few Horde players, `/kos death`, tick some, press

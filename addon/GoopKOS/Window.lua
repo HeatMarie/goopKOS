@@ -299,7 +299,7 @@ local function buildList(f)
   t.detail = fs(f, "GameFontHighlight")
   t.detail:SetPoint("TOPLEFT", 4, -254)
   t.detail:SetWidth(BODY_W - 206)
-  t.detail:SetHeight(58)
+  t.detail:SetHeight(66)   -- five lines: name, last seen, camps and crew, gold, the note
   t.detail:SetWordWrap(true)
   t.detail:SetJustifyV("TOP")
 
@@ -510,8 +510,7 @@ local function buildBounties(f)
       local r, g, b = UI.ClassRGB(p.class)
       row.stripe:SetColorTexture(r, g, b, 1)
       row.rank:SetText(p.boardRank and ("#" .. p.boardRank) or "")
-      if p.boardRank == 1 then row.rank:SetTextColor(PINK_RGB[1], PINK_RGB[2], PINK_RGB[3])
-      else row.rank:SetTextColor(C.pink[1], C.pink[2], C.pink[3]) end
+      row.rank:SetTextColor(PINK_RGB[1], PINK_RGB[2], PINK_RGB[3])
       row.name:SetTextColor(r, g, b)
       row.name:SetText(p.name .. (p.level and ("  " .. HEX.dim .. p.level .. "|r") or ""))
       local pool = poolOf(p.name)
@@ -941,6 +940,9 @@ local function buildBoard(f)
   t.empty = fs(f, "GameFontNormal")
   t.empty:SetPoint("TOPLEFT", 12, TOP - 5)
   t.empty:SetWidth(W - 30)
+  t.empty:SetHeight(40)
+  t.empty:SetWordWrap(true)
+  t.empty:SetJustifyV("TOP")
 
   t.hint = fs(f, "GameFontDisable")
   t.hint:SetPoint("TOPLEFT", 6, TOP - ROWS * ROW_H - 2)
@@ -1059,23 +1061,30 @@ local function buildSettings(f)
   head:SetText("OPTIONS")
   dim(head)
 
+  -- Everything on this tab has to fit above the buttons at the bottom: the rows
+  -- share the space, so adding an option tightens them instead of pushing the
+  -- status text out of the window.
+  local OPTIONS_TOP, STATUS_H, BUTTONS_H = 20, 62, 34
+  local rowH = math.min(26, math.floor((BODY_H - OPTIONS_TOP - STATUS_H - BUTTONS_H) / #OPTIONS))
   for i, o in ipairs(OPTIONS) do
     local cb = UI.Check(f, o.label,
       function() if o.get then return o.get() end return KOS.Option(o.key) end,
       function(on) if o.set then o.set(on) else setOption(o, on) end end)
     cb:SetWidth(BODY_W - 8)
-    cb:SetPoint("TOPLEFT", 4, -20 - (i - 1) * 26)
+    cb:SetHeight(math.min(22, rowH))
+    cb:SetPoint("TOPLEFT", 4, -OPTIONS_TOP - (i - 1) * rowH)
     t.checks[i] = cb
   end
 
+  local statusTop = OPTIONS_TOP + #OPTIONS * rowH + 6
   local infoHead = fs(f, "GameFontNormalSmall")
-  infoHead:SetPoint("TOPLEFT", 4, -20 - #OPTIONS * 26 - 14)
+  infoHead:SetPoint("TOPLEFT", 4, -statusTop)
   infoHead:SetText("STATUS")
   dim(infoHead)
   t.info = fs(f, "GameFontHighlightSmall")
-  t.info:SetPoint("TOPLEFT", 4, -20 - #OPTIONS * 26 - 32)
+  t.info:SetPoint("TOPLEFT", 4, -statusTop - 14)
   t.info:SetWidth(BODY_W - 8)
-  t.info:SetHeight(80)
+  t.info:SetHeight(STATUS_H - 20)
   t.info:SetWordWrap(true)
   t.info:SetJustifyV("TOP")
 
@@ -1125,16 +1134,6 @@ local function buildSettings(f)
 end
 
 -- ===================================================================
--- The window
--- ===================================================================
-
--- ===================================================================
--- Ledger: gold people owe you, and gold you owe. Honor system: gold moves by
--- mail (addons cannot send it), so you mark it sent, and the one who got the
--- kill marks it paid.
--- ===================================================================
-
--- ===================================================================
 -- Hunt
 -- ===================================================================
 
@@ -1156,9 +1155,12 @@ local function buildHunt(f)
   t.title = fs(t.card, "GameFontNormalLarge")
   t.title:SetPoint("TOPLEFT", 16, -10)
   t.title:SetWidth(BODY_W - 180)
-  t.status = fs(t.card, "GameFontHighlight")
-  t.status:SetPoint("TOPLEFT", 16, -36)
+  t.status = fs(t.card, "GameFontHighlightSmall")
+  t.status:SetPoint("TOPLEFT", 16, -34)
   t.status:SetWidth(BODY_W - 180)
+  t.status:SetHeight(24)
+  t.status:SetWordWrap(true)
+  t.status:SetJustifyV("TOP")
   t.crew = fs(t.card, "GameFontNormalSmall")
   t.crew:SetPoint("TOPLEFT", 16, -62)
   t.crew:SetWidth(BODY_W - 180)
@@ -1205,7 +1207,10 @@ local function buildHunt(f)
 
   local hint = fs(f, "GameFontNormalSmall")
   hint:SetPoint("LEFT", t.go, "RIGHT", 12, 0)
-  hint:SetText("A hunt lasts 2 hours. It ends when anyone in the crew gets them. Also: /kos hunt")
+  hint:SetWidth(BODY_W - 170 - 16)
+  hint:SetHeight(24)
+  hint:SetWordWrap(true)
+  hint:SetText("A hunt lasts 2 hours and ends when anyone in the crew gets them. Also: /kos hunt")
   dim(hint)
 
   function t:RefreshButtons() self.go:SetEnabledLook(self.list:Selected() ~= nil) end
@@ -1220,7 +1225,7 @@ local function buildHunt(f)
       local c = live and C.green or C.pink
       self.stripe:SetColorTexture(c[1], c[2], c[3], 1)
       self.title:SetText(HEX.pink .. "HUNTING|r   " .. KOS.ClassColored(mine.target, mine.class)
-        .. "   " .. HEX.green .. "+" .. (mine.bounty + Hn.Bonus()) .. " pts|r" .. HEX.grey .. "  (bounty " .. mine.bounty .. " + hunt bonus " .. Hn.Bonus() .. ")|r")
+        .. "   " .. HEX.green .. "+" .. (mine.bounty + Hn.Bonus()) .. " pts|r" .. HEX.grey .. "  (" .. mine.bounty .. " + " .. Hn.Bonus() .. " hunt)|r")
       if live then
         self.status:SetText(HEX.green .. "SPOTTED " .. Hn.Duration(now - live.t) .. " ago|r  in " .. (live.zone or "somewhere")
           .. (mine.where and ("   " .. HEX.cyan .. mine.where .. "|r") or ""))
@@ -1232,8 +1237,8 @@ local function buildHunt(f)
     else
       self.stripe:SetColorTexture(C.line[1], C.line[2], C.line[3], 1)
       self.title:SetText(HEX.dim .. "You are not hunting anyone.|r")
-      self.status:SetText(HEX.grey .. "Pick someone below and press Hunt. Finish it and you earn the bounty PLUS "
-        .. HEX.green .. "+" .. Hn.Bonus() .. " hunt bonus|r" .. HEX.grey .. ". Passing by and killing them pays the bounty only.|r")
+      self.status:SetText(HEX.grey .. "Pick someone below and press Hunt. Finish it for the bounty plus "
+        .. HEX.green .. "+" .. Hn.Bonus() .. " hunt bonus|r" .. HEX.grey .. ". Just passing by pays the bounty only.|r")
       self.stop:Hide()
     end
     local others = {}
@@ -1259,6 +1264,12 @@ local function buildHunt(f)
 
   return t
 end
+
+-- ===================================================================
+-- Ledger: gold people owe you, and gold you owe. Honor system: gold moves by
+-- mail (addons cannot send it), so you mark it sent, and the one who got the
+-- kill marks it paid.
+-- ===================================================================
 
 local function buildLedger(f)
   local t = { frame = f }
@@ -1328,7 +1339,7 @@ local function buildLedger(f)
   t.note = fs(f, "GameFontHighlightSmall")
   t.note:SetPoint("TOPLEFT", 4, -292)
   t.note:SetWidth(BODY_W - 12)
-  t.note:SetHeight(60)
+  t.note:SetHeight(44)
   t.note:SetWordWrap(true)
   t.note:SetJustifyV("TOP")
   dim(t.note)
@@ -1337,8 +1348,11 @@ local function buildLedger(f)
     .. "Anything unpaid after 7 days shows as overdue. Everyone in GoopKOS can see who pays.")
 
   t.empty = fs(f, "GameFontDisable")
-  t.empty:SetPoint("TOPLEFT", 12, -330)
+  t.empty:SetPoint("TOPLEFT", 12, -340)
   t.empty:SetWidth(BODY_W - 24)
+  t.empty:SetHeight(28)
+  t.empty:SetWordWrap(true)
+  t.empty:SetJustifyV("TOP")
 
   function t:RefreshButtons()
     self.paid:SetEnabledLook(self.owedList:Selected() ~= nil and not self.owedList:Selected().paid)
@@ -1365,6 +1379,10 @@ local function buildLedger(f)
 
   return t
 end
+
+-- ===================================================================
+-- The window
+-- ===================================================================
 
 --- The strip at the top of every tab: what is on the board and your own
 --- points, so the money is visible wherever you are. Also puts the live

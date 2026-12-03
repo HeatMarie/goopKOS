@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { validateIncident } from "@goopkos/core";
+import { nameKey, validateIncident } from "@goopkos/core";
 import { db } from "@/lib/db";
 import { insertIncident } from "@/lib/ingest";
 import { forgetAnalysis } from "@/lib/engine";
@@ -26,9 +26,21 @@ export async function POST(req: Request): Promise<NextResponse> {
   const reportedBy =
     typeof body.reportedBy === "string" && body.reportedBy.trim() ? body.reportedBy : "web";
 
+  // Typed "narshok gristlebalm" for someone already listed? Keep the list's
+  // capitalisation rather than overwrite it (same as the Discord command).
+  let name: unknown = body.name;
+  if (typeof name === "string" && name.trim()) {
+    try {
+      const held = await db().query<{ name: string }>("select name from kos_target where name_key = $1", [nameKey(name)]);
+      name = held.rows[0]?.name ?? name;
+    } catch (err) {
+      console.error("[manual] name lookup", err);   // the insert below reports a real outage
+    }
+  }
+
   const incident = validateIncident({
     clientId: `web-${randomUUID()}`,
-    name: body.name,
+    name,
     kind: body.kind,
     class: body.class || undefined,
     level: typeof body.level === "number" ? body.level : undefined,
