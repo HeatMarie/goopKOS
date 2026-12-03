@@ -41,6 +41,7 @@ const primary: React.CSSProperties = {
 export function GetAddon({ onClose }: { onClose: () => void }) {
   const [downloads, setDownloads] = useState<Record<OsKey, boolean> | null>(null);
   const [mine, setMine] = useState<OsKey | null>(null);
+  const [link, setLink] = useState<string | null>(null); // the download Discord was asked to open
 
   useEffect(() => {
     setMine(/Mac/i.test(navigator.userAgent) ? "mac" : "win");
@@ -54,6 +55,8 @@ export function GetAddon({ onClose }: { onClose: () => void }) {
     // Decide now: preventDefault after an await would be too late.
     if (!inDiscord()) return;
     e.preventDefault();
+    // Discord can refuse or ignore this without telling us, so show the link too.
+    setLink(SITE + path);
     openExternal(SITE + path).catch((err) => console.error("[addon] open link failed", err));
   }
 
@@ -122,6 +125,13 @@ export function GetAddon({ onClose }: { onClose: () => void }) {
           </a>
         </div>
       </div>
+
+      {link && (
+        <label role="status" style={{ ...step, display: "flex", flexDirection: "column", gap: 8 }}>
+          Discord should open your browser to download it. Nothing happened? Copy this link into your browser:
+          <input readOnly value={link} onFocus={(e) => e.target.select()} style={{ ...code, padding: "8px 10px", width: "100%" }} />
+        </label>
+      )}
 
       <span className="micro">Installing the zip by hand</span>
       <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8 }}>

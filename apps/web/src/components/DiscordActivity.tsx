@@ -17,7 +17,12 @@ export interface DiscordName {
 }
 
 export function inDiscord(): boolean {
-  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("frame_id");
+  if (typeof window === "undefined") return false;
+  // The host too: frame_id drops out of the URL after a visit to Terms or Privacy.
+  return (
+    window.location.hostname.endsWith(".discordsays.com") ||
+    new URLSearchParams(window.location.search).has("frame_id")
+  );
 }
 
 /**
