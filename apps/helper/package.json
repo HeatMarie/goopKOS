@@ -1,14 +1,14 @@
 {
   "name": "@goopkos/helper",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "start": "node --experimental-strip-types src/main.ts",
-    "background": "node --experimental-strip-types src/main.ts --background"
-  },
   "dependencies": {
     "@goopkos/core": "workspace:*",
+    "electron-updater": "6.8.11",
     "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "electron": "45.6.0"
   }
 }

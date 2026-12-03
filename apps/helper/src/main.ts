@@ -1,208 +1,293 @@
-import { createInterface } from "node:readline/promises";
-import { loadConfig, saveConfig, type Config, type Mode } from "./config.ts";
-import { setAutostart } from "./autostart.ts";
+import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from "electron";
+import { autoUpdater } from "electron-updater";
+import { configDir, loadConfig, saveConfig } from "./config.ts";
 import { compareVersions, fetchRemoteConfig, installAddon, installedVersion, type RemoteConfig } from "./install.ts";
 import { asInstall, findInstalls, type Install } from "./locate.ts";
+import type { Action, AppState, Setting } from "./state.ts";
 import { Syncer } from "./sync.ts";
 
 const SITE = (process.env.GOOPKOS_SITE || "https://goop-kos.vercel.app").replace(/\/+$/, "");
-const args = new Set(process.argv.slice(2));
-const BACKGROUND = args.has("--background"); // set by the start-with-computer entry: never ask anything
-const SETTINGS = args.has("--settings");
-const RETRY_MS = Number(process.env.GOOPKOS_RETRY_MS) || 30_000; // between tries to reach the site in background mode
+const CHECK_MS = Number(process.env.GOOPKOS_UPDATE_MS) || 30 * 60_000; // between checks for a newer addon
+const RETRY_MS = Number(process.env.GOOPKOS_RETRY_MS) || 30_000; // the same, while the site can't be reached
+const WIN = process.platform === "win32";
+const LOGIN = { args: ["--background"] }; // Windows: started with the computer, stay out of the way
 
-const UPDATE_MS = Number(process.env.GOOPKOS_UPDATE_MS) || 30 * 60_000; // between checks for a newer addon
+app.setPath("userData", configDir());
+if (WIN) app.setAppUserModelId("app.goopkos.desktop"); // notifications need it
 
-// Read answers as a stream of lines, so typed input and piped input both work.
-// Started with the computer, Windows still shows a window to type in; a Mac doesn't.
-const lines = BACKGROUND && !process.stdin.isTTY ? null : createInterface({ input: process.stdin })[Symbol.asyncIterator]();
-const say = (line = "") => console.log(line);
-const stamp = (line: string) => console.log(`[${new Date().toLocaleTimeString()}] ${line}`);
+const cfg = loadConfig();
+let install: Install | null = null;
+let remote: RemoteConfig | null = null;
+let syncer: Syncer | null = null;
+let win: BrowserWindow | null = null;
+let tray: Tray | null = null; // kept here so it isn't garbage collected
+let quitting = false;
+let offered = ""; // the addon version we already showed a notification for
+let checkTimer: NodeJS.Timeout | undefined;
 
-/** One typed line, or "" if there's no one to answer (closed input, background). */
-async function ask(question: string): Promise<string> {
-  if (BACKGROUND || !lines) return "";
-  process.stdout.write(question);
-  const next = await lines.next();
-  return next.done ? "" : String(next.value).trim();
+const state: AppState = {
+  appVersion: app.getVersion(),
+  wowDir: null,
+  addon: { installed: null, latest: null, busy: false, error: null },
+  sync: { at: null, entries: null, busy: false, error: null },
+  offline: false,
+  appUpdate: null,
+  settings: { autostart: false, keepRunning: cfg.mode !== "once", autoUpdate: cfg.autoUpdate === true },
+  note: "",
+};
+
+function push(): void {
+  state.addon.installed = install && installedVersion(install.addons);
+  if (syncer) Object.assign(state.sync, syncer.status);
+  win?.webContents.send("state", state);
 }
 
-async function pickInstall(cfg: Config): Promise<Install | null> {
-  if (cfg.wowDir) {
-    const saved = asInstall(cfg.wowDir);
-    if (saved) return saved;
-    say(`The saved WoW folder is gone: ${cfg.wowDir}`);
-  }
-  if (BACKGROUND) return null;
-
-  say("Looking for WoW Forever...");
-  const found = findInstalls();
-  if (found.length === 1) {
-    say(`Found it: ${found[0]!.gameDir}`);
-    return found[0]!;
-  }
-  if (found.length > 1) {
-    say("Found more than one:");
-    found.forEach((f, i) => say(`  ${i + 1}) ${f.gameDir}`));
-    const n = Number(await ask("Which one? (number) "));
-    if (found[n - 1]) return found[n - 1]!;
-  }
-
-  say("Couldn't find it on its own. Paste the folder where WoW Forever lives.");
-  say("(The one that contains _forever_. Example: C:\\Program Files (x86)\\World of Warcraft)");
-  for (let tries = 0; tries < 5; tries++) {
-    const typed = await ask("Folder: ");
-    if (!typed) continue;
-    const inst = asInstall(typed);
-    if (inst) return inst;
-    say("That folder doesn't have Interface\\AddOns inside it (or a _forever_ folder with it). Try the folder one level up or down.");
-  }
-  return null;
+function note(text: string): void {
+  state.note = text;
+  push();
 }
 
-async function chooseMode(cfg: Config): Promise<void> {
-  say();
-  say("How should GoopKOS run?");
-  say("  1) In the background. It starts with your computer and keeps your list in sync as you play.");
-  say("  2) Only when I open it. It updates, syncs once and closes. Nothing runs while you play.");
-  const answer = await ask("Pick 1 or 2 [1]: ");
-  const mode: Mode = answer === "2" ? "once" : "background";
-  cfg.mode = mode;
+// ---- the addon and the sync ------------------------------------------------
 
-  if (mode === "background") {
-    const yes = (await ask("Start it automatically when you turn on your computer? (Y/n) ")).toLowerCase();
-    cfg.autostart = yes !== "n" && yes !== "no";
-  } else {
-    cfg.autostart = false;
-  }
-  const worked = setAutostart(cfg.autostart);
-  if (cfg.autostart && !worked) say("(Couldn't set up starting with your computer from here. You can open it by hand instead.)");
-  saveConfig(cfg);
-}
+const addonIsOld = () =>
+  !!remote && !!state.addon.installed && compareVersions(remote.addonVersion, state.addon.installed) > 0;
 
-/** Installs the addon, or updates it if the site has a newer one, and says what happened. */
-async function updateAddon(remote: RemoteConfig, install: Install): Promise<void> {
+async function updateAddon(): Promise<void> {
+  if (!install || !remote || state.addon.busy) return;
+  state.addon.busy = true;
+  state.addon.error = null;
+  push();
   try {
     const result = await installAddon(SITE, remote, install.addons);
     const v = installedVersion(install.addons);
-    if (result === "installed") stamp(`addon installed (v${v}). Start WoW and tick GoopKOS under AddOns at character select.`);
-    else if (result === "updated") stamp(`addon updated to v${v}. Type /reload in game, or restart it, to use the new version.`);
-    else stamp(`addon is up to date (v${v}).`);
-    process.title = "GoopKOS";
+    if (result === "installed") note(`Addon ${v} installed. Start WoW and tick GoopKOS under AddOns.`);
+    if (result === "updated") note(`Addon updated to ${v}. Type /reload in game to use it.`);
   } catch (err) {
-    stamp(`couldn't install the addon: ${err instanceof Error ? err.message : err}`);
+    state.addon.error = err instanceof Error ? err.message : String(err);
   }
+  state.addon.busy = false;
+  push();
 }
 
-/** While running: look for a newer addon now and then, and offer it once per version. */
-function watchForUpdates(install: Install): void {
-  let offered = "";
-  const check = async () => {
-    let remote: RemoteConfig;
-    try {
-      remote = await fetchRemoteConfig(SITE);
-    } catch {
-      return; // site or network down: the next check gets it
-    }
-    const have = installedVersion(install.addons);
-    if (have === null || compareVersions(remote.addonVersion, have) <= 0) return;
-    if (!lines) return updateAddon(remote, install); // no window, so no one to ask
-    if (remote.addonVersion === offered) return;
-    offered = remote.addonVersion;
-    process.title = "GoopKOS: update available"; // shows on the taskbar
-    stamp(`addon v${remote.addonVersion} is out (you have v${have}). Type U and press Enter to update.`);
-  };
-  void check();
-  setInterval(() => void check(), UPDATE_MS);
+async function syncNow(): Promise<void> {
+  if (!syncer || state.sync.busy) return;
+  state.sync.busy = true;
+  push();
+  const current = syncer;
+  await current.once();
+  if (syncer !== current) return; // replaced meanwhile: the new one reports for itself
+  state.sync.busy = false;
+  push();
 }
 
-/** Lets the person type U to update at any time while it runs. */
-async function listenForUpdate(install: Install): Promise<void> {
-  if (!lines) return;
-  for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    if (!/^u(pdate)?$/i.test(String(next.value).trim())) continue;
-    try {
-      await updateAddon(await fetchRemoteConfig(SITE), install);
-    } catch (err) {
-      stamp(`can't reach the GoopKOS site (${err instanceof Error ? err.message : err}). Try again later.`);
-    }
-  }
-}
-
-async function main(): Promise<void> {
-  const cfg = loadConfig();
-  say("GoopKOS");
-  say("-------");
-
-  const install = await pickInstall(cfg);
-  if (!install) {
-    say("No WoW folder, so nothing to do. Run this again once you know where it is.");
-    if (!BACKGROUND) await ask("Press Enter to close. ");
-    process.exit(1);
-  }
-  cfg.wowDir = install.gameDir;
-  saveConfig(cfg);
-
-  // Started with the computer, the network is often not up yet. A background run
-  // keeps trying; a run someone opened by hand says so and lets them close it.
-  const keepTrying = cfg.mode === "background";
-  let remote: RemoteConfig | null = null;
-  for (let attempt = 1; !remote; attempt++) {
-    try {
-      remote = await fetchRemoteConfig(SITE);
-    } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      if (!keepTrying) {
-        stamp(`can't reach the GoopKOS site (${why}). No updates or syncing until it's back.`);
-        break;
+/** Asks the site for the newest version, then installs, updates or offers it. */
+async function check(): Promise<void> {
+  clearTimeout(checkTimer);
+  try {
+    const fresh = await fetchRemoteConfig(SITE);
+    const newKey = fresh.apiKey !== remote?.apiKey;
+    remote = fresh;
+    state.addon.latest = fresh.addonVersion;
+    state.offline = false;
+    push();
+    if (install) {
+      if (!state.addon.installed || (state.settings.autoUpdate && addonIsOld())) {
+        await updateAddon();
+      } else if (addonIsOld() && offered !== fresh.addonVersion) {
+        offered = fresh.addonVersion;
+        if (!win?.isFocused()) {
+          const n = new Notification({ title: "Addon update ready", body: `GoopKOS ${fresh.addonVersion} is out. Click to update.` });
+          n.on("click", showWindow);
+          n.show();
+        }
       }
-      if (attempt === 1) stamp(`can't reach the GoopKOS site yet (${why}). Trying again every ${RETRY_MS / 1000} seconds.`);
-      await new Promise((r) => setTimeout(r, RETRY_MS));
+      if (newKey || !syncer) {
+        syncer?.stop();
+        syncer = new Syncer(SITE, fresh.apiKey, install, note, push);
+        syncer.startWatching();
+        state.sync.busy = false; // a round by the old one must not hold this one up
+        void syncNow();
+      }
     }
+  } catch {
+    state.offline = true;
+    push();
   }
-
-  if (remote) {
-    const have = installedVersion(install.addons);
-    const newer = have !== null && compareVersions(remote.addonVersion, have) > 0;
-    if (!newer) {
-      await updateAddon(remote, install);
-    } else if (!BACKGROUND) {
-      const answer = await ask(`Addon v${remote.addonVersion} is out (you have v${have}). Update now? (Y/n) `);
-      if (/^no?$/i.test(answer)) stamp(`keeping v${have}.`);
-      else await updateAddon(remote, install);
-    } // in the background, watchForUpdates offers it without holding up the sync
-  }
-
-  if (!cfg.mode || SETTINGS) {
-    if (BACKGROUND) cfg.mode = "background";
-    else await chooseMode(cfg);
-  }
-
-  if (!remote) {
-    if (!BACKGROUND) await ask("Press Enter to close. ");
-    process.exit(remote ? 0 : 1);
-  }
-
-  const syncer = new Syncer(SITE, remote.apiKey, install, stamp);
-
-  if (cfg.mode === "once") {
-    await syncer.once();
-    say();
-    say("All synced. You can close this.");
-    if (!BACKGROUND) await ask("Press Enter to close. ");
-    process.exit(0);
-  }
-
-  await syncer.once();
-  syncer.startWatching();
-  watchForUpdates(install);
-  void listenForUpdate(install);
-  say();
-  say("Running in the background. Close this window to stop it.");
-  say("(Run it again with --settings to change how it works.)");
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(() => void check(), state.offline ? RETRY_MS : CHECK_MS);
 }
 
-main().catch((err) => {
-  console.error("GoopKOS hit a problem:", err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+function useInstall(found: Install | null): void {
+  install = found;
+  state.wowDir = found?.gameDir ?? "";
+  state.addon.error = null;
+  syncer?.stop();
+  syncer = null;
+  state.sync.busy = false;
+  if (found) {
+    cfg.wowDir = found.gameDir;
+    saveConfig(cfg);
+  }
+  push();
+  void check();
+}
+
+function findWow(): Install | null {
+  const saved = cfg.wowDir ? asInstall(cfg.wowDir) : null;
+  if (saved) return saved;
+  const found = findInstalls();
+  return found.find((f) => /_forever_$/i.test(f.gameDir)) ?? found[0] ?? null;
+}
+
+async function chooseFolder(): Promise<void> {
+  const opts = { title: "Choose your World of Warcraft folder", properties: ["openDirectory" as const], defaultPath: install?.gameDir };
+  const picked = await (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts));
+  if (picked.canceled || !picked.filePaths[0]) return;
+  const found = asInstall(picked.filePaths[0]);
+  if (found) return useInstall(found);
+  dialog.showErrorBox(
+    "That isn't a WoW folder",
+    "Choose the World of Warcraft folder, the one with _forever_ inside it. If it is the right one, start WoW once first.",
+  );
+}
+
+// ---- starting with the computer --------------------------------------------
+
+/** Versions before 0.3 were a console program with their own startup entry. */
+function removeOldAutostart(): void {
+  if (cfg.autostart === undefined) return;
+  try {
+    if (WIN) {
+      const key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+      execFileSync("reg", ["delete", key, "/v", "GoopKOS Helper", "/f"], { windowsHide: true, stdio: "ignore" });
+    } else {
+      rmSync(join(homedir(), "Library", "LaunchAgents", "com.goopkos.helper.plist"), { force: true });
+    }
+  } catch {
+    /* it was never on */
+  }
+  if (cfg.autostart && app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, ...LOGIN });
+  delete cfg.autostart;
+  saveConfig(cfg);
+}
+
+// ---- this program's own updates --------------------------------------------
+
+function watchForAppUpdates(): void {
+  if (!app.isPackaged) return;
+  // A Mac only lets signed programs replace themselves, so there we link to the download.
+  autoUpdater.autoDownload = WIN;
+  autoUpdater.on(WIN ? "update-downloaded" : "update-available", ({ version }: { version: string }) => {
+    state.appUpdate = { version, ready: WIN };
+    push();
+  });
+  autoUpdater.on("error", () => {}); // offline, or no release yet: the next check gets it
+  const look = () => void autoUpdater.checkForUpdates().catch(() => {});
+  look();
+  setInterval(look, 4 * 60 * 60_000);
+}
+
+// ---- window, tray and buttons ----------------------------------------------
+
+function showWindow(): void {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    return;
+  }
+  win = new BrowserWindow({
+    width: 460,
+    height: 720,
+    useContentSize: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    title: "GoopKOS",
+    icon: join(__dirname, "icon.png"),
+    backgroundColor: "#07061a",
+    titleBarStyle: "hidden",
+    titleBarOverlay: WIN ? { color: "#00000000", symbolColor: "#f3f0ff", height: 36 } : false,
+    webPreferences: { preload: join(__dirname, "preload.js"), sandbox: true },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.once("ready-to-show", () => win?.show());
+  win.on("close", (e) => {
+    if (quitting || !state.settings.keepRunning) return;
+    e.preventDefault();
+    win?.hide();
+  });
+  win.on("closed", () => {
+    win = null;
+    if (!state.settings.keepRunning) app.quit();
+  });
+  void win.loadFile(join(__dirname, "index.html"));
+}
+
+function createTray(): void {
+  const size = WIN ? 32 : 18;
+  tray = new Tray(nativeImage.createFromPath(join(__dirname, "icon.png")).resize({ width: size, height: size, quality: "best" }));
+  tray.setToolTip("GoopKOS");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Open GoopKOS", click: showWindow },
+      { label: "Sync now", click: () => void syncNow() },
+      { type: "separator" },
+      { label: "Quit", click: () => app.quit() },
+    ]),
+  );
+  if (WIN) tray.on("click", showWindow);
+}
+
+const actions: Record<Action, () => unknown> = {
+  updateAddon,
+  sync: syncNow,
+  chooseFolder,
+  openSite: () => shell.openExternal(SITE),
+  updateApp: () => (state.appUpdate?.ready ? autoUpdater.quitAndInstall(true, true) : shell.openExternal(SITE)),
+};
+
+function setSetting(name: Setting, on: boolean): void {
+  if (!Object.hasOwn(state.settings, name)) return;
+  state.settings[name] = on;
+  if (name === "autostart" && app.isPackaged) app.setLoginItemSettings({ openAtLogin: on, ...LOGIN });
+  cfg.mode = state.settings.keepRunning ? "background" : "once";
+  cfg.autoUpdate = state.settings.autoUpdate;
+  saveConfig(cfg);
+  push();
+  if (name === "autoUpdate" && on && addonIsOld()) void updateAddon();
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", showWindow);
+  app.on("activate", showWindow);
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  app.on("window-all-closed", () => {}); // the tray keeps it alive; "closed" above quits when it should
+  ipcMain.handle("get", () => state);
+  ipcMain.on("run", (_e, action: Action) => {
+    if (Object.hasOwn(actions, action)) void actions[action]();
+  });
+  ipcMain.on("set", (_e, name: Setting, on: boolean) => setSetting(name, on === true));
+
+  void app.whenReady().then(() => {
+    Menu.setApplicationMenu(WIN ? null : Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }]));
+    removeOldAutostart();
+    const login = app.getLoginItemSettings(WIN ? LOGIN : undefined);
+    state.settings.autostart = login.openAtLogin;
+    createTray();
+    if (!process.argv.includes("--background") && !login.wasOpenedAtLogin) showWindow();
+    // Looking for the game can take a second; let the window draw first.
+    setTimeout(() => useInstall(findWow()), 300);
+    watchForAppUpdates();
+  });
+}

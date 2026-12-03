@@ -96,25 +96,23 @@ updates the addon by itself. Friends who unzip over the old folder keep their li
 
 `apps/helper` is the no-fuss alternative to the watcher. It finds WoW Forever, installs
 and updates the addon from the site, and syncs the saved data and `WebData.lua` both
-ways, for every account in the `WTF` folder. It asks once whether to run in the
-background (optionally starting with the computer) or only when opened, and keeps its
-settings in `%APPDATA%\GoopKOS` (Windows) or `~/Library/Application Support/GoopKOS`
-(Mac). It gets its API key from the site (`GOOPKOS_HELPER_KEY`), so nobody pastes keys.
+ways, for every account in the `WTF` folder. It is an Electron app: `src/main.ts` does the
+work and owns the window, `ui/` is what the window shows. Settings are in
+`%APPDATA%\GoopKOS` (Windows) or `~/Library/Application Support/GoopKOS` (Mac). It gets its
+API key from the site (`GOOPKOS_HELPER_KEY`), so nobody pastes keys.
 
 ```bash
-pnpm --filter @goopkos/helper start              # run from source
-pnpm --filter @goopkos/helper start --settings   # change how it runs
-pnpm helper:build                                # package for this OS -> dist/helper/
+pnpm helper:build     # installer for this OS -> dist/helper/
 ```
 
-Started with the computer, it keeps trying to reach the site every 30 seconds until
-the network is up. On Windows it is a console program, so in background mode a console
-window stays open (closing it stops the sync).
+To try it without installing, run `dist/helper/win-unpacked/GoopKOS.exe`.
 
-A program can only be built on the OS it is for. The **Build the GoopKOS program**
+An installer can only be built on the OS it is for. The **Build the GoopKOS program**
 workflow builds Windows and Apple-silicon Mac versions: run it from the Actions tab for
-test builds, or push a tag like `helper-v0.1.0` to publish them as a GitHub release.
-The site's download buttons light up on their own once a release exists.
+test builds. To release, raise `version` in `apps/helper/package.json` and push a matching
+tag like `helper-v0.3.0`. The site's download buttons always give the newest release, and
+installed Windows copies update themselves to it. Macs link to the download instead,
+because macOS only lets signed programs replace themselves.
 
 ## 5. The watcher (for the owner)
 

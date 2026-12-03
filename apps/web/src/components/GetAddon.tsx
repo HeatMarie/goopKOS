@@ -34,8 +34,17 @@ const option: React.CSSProperties = {
 const primary: React.CSSProperties = {
   background: "var(--accent-2)", color: "#00141a", textDecoration: "none",
   borderRadius: 6, fontSize: 13, fontWeight: 600, padding: "8px 16px",
-  boxShadow: "var(--glow-2)", marginTop: "auto",
+  boxShadow: "var(--glow-2)",
 };
+const heading: React.CSSProperties = { margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text)" };
+const steps: React.CSSProperties = {
+  ...step, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8,
+};
+
+// The last install step is the same either way.
+const TICK = (
+  <>Start WoW. At character select, click <strong>AddOns</strong> and make sure <strong>GoopKOS</strong> is ticked.</>
+);
 
 /** Download choices and install steps for friends who don't have the addon yet. */
 export function GetAddon({ onClose }: { onClose: () => void }) {
@@ -79,50 +88,85 @@ export function GetAddon({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
         <div style={option}>
-          <span className="micro" style={{ color: "var(--accent)" }}>Full program</span>
+          <h3 style={heading}>GoopKOS app <span style={{ color: "var(--accent)", fontWeight: 500 }}>(best for most people)</span></h3>
           <p style={step}>
-            Installs the addon, keeps it up to date, and syncs your kills with the site and Discord, so
-            there&apos;s nothing to copy by hand.
+            <strong>Pick this if</strong> you want the addon installed and updated for you, and your list synced with
+            the website and Discord. It comes with the addon, so it&apos;s the only download you need.
           </p>
           {downloads === null ? (
             <span style={{ ...primary, opacity: 0.45 }}>Checking...</span>
           ) : !downloads.win && !downloads.mac ? (
             <span style={{ ...primary, opacity: 0.45, cursor: "not-allowed" }}>Coming soon</span>
           ) : (
-            <>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: "auto" }}>
-                {OSES.filter((o) => downloads[o.key]).map((o) => (
-                  <a
-                    key={o.key}
-                    href={`/api/helper/download?os=${o.key}`}
-                    onClick={(e) => open(e, `/api/helper/download?os=${o.key}`)}
-                    style={{ ...primary, marginTop: 0, ...(o.key !== mine ? secondary : null) }}
-                  >
-                    Download for {o.label}
-                  </a>
-                ))}
-              </div>
-              <p style={{ ...step, fontSize: 12.5 }}>
-                Your computer may warn about an unknown publisher. On Windows click <strong>More info</strong>, then{" "}
-                <strong>Run anyway</strong>. On a Mac, right-click the program and choose <strong>Open</strong>. If
-                it still refuses, open <strong>System Settings → Privacy &amp; Security</strong> and press{" "}
-                <strong>Open Anyway</strong>.
-              </p>
-            </>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {OSES.filter((o) => downloads[o.key]).map((o) => (
+                <a
+                  key={o.key}
+                  href={`/api/helper/download?os=${o.key}`}
+                  onClick={(e) => open(e, `/api/helper/download?os=${o.key}`)}
+                  style={{ ...primary, ...(o.key !== mine ? secondary : null) }}
+                >
+                  Download for {o.label}
+                </a>
+              ))}
+            </div>
           )}
+          <p style={{ ...step, fontSize: 13, borderLeft: "2px solid var(--accent-3)", paddingLeft: 12 }}>
+            <strong>Expect a security warning.</strong> Windows and macOS are overly cautious about apps from small
+            developers who haven&apos;t paid for a certificate. It doesn&apos;t mean they found a problem with GoopKOS.
+            The steps below get you past it, and the code is public on GitHub (HeatMarie/goopKOS).
+          </p>
+          <ol style={steps}>
+            {mine === "mac" ? (
+              <>
+                <li>Open the file you downloaded and drag GoopKOS to <strong>Applications</strong>. Then open it.</li>
+                <li>
+                  If your Mac blocks it, go to <strong>System Settings → Privacy &amp; Security</strong> and press{" "}
+                  <strong>Open Anyway</strong>.
+                </li>
+              </>
+            ) : (
+              <>
+                <li>
+                  Open <span style={code}>GoopKOS-Setup.exe</span>. If your browser warns about the download, choose{" "}
+                  <strong>Keep</strong>.
+                </li>
+                <li>
+                  If you see &ldquo;Windows protected your PC&rdquo;, click <strong>More info</strong>, then{" "}
+                  <strong>Run anyway</strong>.
+                </li>
+              </>
+            )}
+            <li>GoopKOS finds WoW and installs the addon. If it can&apos;t find WoW, press <strong>Choose folder</strong>.</li>
+            <li>{TICK}</li>
+            <li>Leave it running while you play. Type <span style={code}>/reload</span> in game to load the latest list.</li>
+          </ol>
+          <p style={step}><strong>Updates:</strong> GoopKOS tells you when there&apos;s a new addon. Press <strong>Update addon</strong>.</p>
         </div>
 
         <div style={option}>
-          <span className="micro" style={{ color: "var(--accent-2)" }}>Just the addon</span>
+          <h3 style={heading}>Just the addon</h3>
           <p style={step}>
-            A zip of the addon folder. You copy it in yourself, and updates are manual. Nothing else runs on
-            your PC.
+            <strong>Pick this if</strong> you don&apos;t want another program on your computer. You still share the list
+            in game with friends who are online when you are, but your game won&apos;t sync with the website or Discord.
           </p>
-          <a href={ZIP} download onClick={(e) => open(e, ZIP)} style={primary}>
-            Download GoopKOS v{ADDON_VERSION}
+          <a href={ZIP} download onClick={(e) => open(e, ZIP)} style={{ ...primary, ...secondary }}>
+            Download addon {ADDON_VERSION}
           </a>
+          <ol style={steps}>
+            <li>Close WoW.</li>
+            <li>
+              Unzip the file into <span style={code}>World of Warcraft\_forever_\Interface\AddOns</span>. You should end
+              up with <span style={code}>AddOns\GoopKOS\GoopKOS.toc</span>, not a GoopKOS folder inside another one.
+            </li>
+            <li>{TICK}</li>
+          </ol>
+          <p style={step}>
+            <strong>Updates:</strong> do the same steps again and replace the old files. Your list is kept. The addon
+            tells you in chat when a friend has a newer version.
+          </p>
         </div>
       </div>
 
@@ -133,28 +177,12 @@ export function GetAddon({ onClose }: { onClose: () => void }) {
         </label>
       )}
 
-      <span className="micro">Installing the zip by hand</span>
-      <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8 }}>
-        <li style={step}><strong>Close WoW</strong>, then download the zip above.</li>
-        <li style={step}>
-          Unzip it into <span style={code}>World of Warcraft\_forever_\Interface\AddOns</span>. You should end up
-          with <span style={code}>AddOns\GoopKOS\GoopKOS.toc</span>, not a GoopKOS folder inside another one.
-        </li>
-        <li style={step}>Start WoW. At character select, click <strong>AddOns</strong> and make sure <strong>GoopKOS</strong> is ticked.</li>
-        <li style={step}>
-          Set a key: <strong>Esc → Options → Keybindings → AddOns → GoopKOS → “Goop my target (KOS)”</strong>.
-          Or make a macro with <span style={code}>/kos</span> and drag it to your bar.
-        </li>
-      </ol>
-
-      <p style={{ ...step, borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
-        <strong>Updating?</strong> Same steps: close WoW, unzip over the old GoopKOS folder and say yes to
-        replace. Your list is kept. The addon tells you in chat when a friend has a newer version, and{" "}
-        <span style={code}>/kos version</span> shows yours.
-      </p>
-
       <div style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
         <span className="micro">Using it</span>
+        <p style={step}>
+          Set a key first: <strong>Esc → Options → Keybindings → AddOns → GoopKOS → “Goop my target (KOS)”</strong>. Or
+          make a macro with <span style={code}>/kos</span> and drag it to your bar.
+        </p>
         <p style={step}>Target an enemy player and press your key: they go on everyone&apos;s list.</p>
         <p style={step}>Die to someone? A window pops up with enemies you just saw. Click your killer.</p>
         <p style={step}>

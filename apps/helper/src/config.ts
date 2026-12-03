@@ -2,12 +2,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export type Mode = "background" | "once";
-
 export interface Config {
   /** The WoW folder the person picked or we found. */
   wowDir?: string;
-  mode?: Mode;
+  /** "once": closing the window quits. Otherwise it keeps running by the clock. */
+  mode?: "background" | "once";
+  /** Update the addon without asking. */
+  autoUpdate?: boolean;
+  /** Only written by versions before 0.3 (see removeOldAutostart). */
   autostart?: boolean;
 }
 
@@ -36,6 +38,7 @@ export function loadConfig(): Config {
     const cfg: Config = {};
     if (typeof raw?.wowDir === "string") cfg.wowDir = raw.wowDir;
     if (raw?.mode === "background" || raw?.mode === "once") cfg.mode = raw.mode;
+    if (typeof raw?.autoUpdate === "boolean") cfg.autoUpdate = raw.autoUpdate;
     if (typeof raw?.autostart === "boolean") cfg.autostart = raw.autostart;
     return cfg;
   } catch {

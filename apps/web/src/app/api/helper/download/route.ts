@@ -4,7 +4,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const REPO = process.env.GOOPKOS_GITHUB_REPO || "HeatMarie/goopKOS";
-const ASSETS = { win: "goopkos-helper-win-x64.zip", mac: "goopkos-helper-mac-arm64.zip" } as const;
+const ASSETS = { win: "GoopKOS-Setup.exe", mac: "GoopKOS-mac-arm64.dmg" } as const;
 type Os = keyof typeof ASSETS;
 
 /** The newest release's files, by name. Empty if there's none or the repo is private. */

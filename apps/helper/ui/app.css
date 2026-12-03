@@ -1,0 +1,66 @@
+/* Colors and fonts match the website (apps/web/src/app/globals.css). */
+@font-face { font-family: "Space Grotesk"; src: url("space-grotesk.woff2"); font-weight: 300 700; }
+@font-face { font-family: "Inter"; src: url("inter.woff2"); font-weight: 100 900; }
+
+:root {
+  --bg: #07061a; --card: #120f2d; --line: #2a2452; --text: #f3f0ff; --text-2: #cdc8e8;
+  --muted: #a29cc4; --accent: #ff2fb4; --cyan: #2de2ff;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text);
+  font: 14px/1.45 "Inter", system-ui, sans-serif; user-select: none;
+}
+h1, h2, p { margin: 0; }
+
+header {
+  -webkit-app-region: drag; flex: 1; min-height: 0; padding: 12px 24px 18px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  background:
+    linear-gradient(180deg, rgba(7, 6, 26, .25) 0%, rgba(7, 6, 26, 0) 30%, rgba(7, 6, 26, .82) 75%, var(--bg) 100%),
+    url("night-city.jpg") 45% 8% / auto 380px no-repeat;
+}
+.brand { font: 700 14px "Space Grotesk", sans-serif; text-shadow: 0 1px 6px #000; }
+.mac .brand { padding-left: 64px; }
+h1 { font: 700 30px/1.15 "Space Grotesk", sans-serif; letter-spacing: -.01em; }
+.hero p { color: var(--text-2); margin-top: 4px; }
+
+main { flex: none; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 2px 14px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 42px; padding: 8px 0; }
+.row + .row { border-top: 1px solid var(--line); }
+.row > div { min-width: 0; }
+h2 { font: 600 14px/1.4 "Inter", sans-serif; }
+.row p { color: var(--muted); font-size: 12.5px; }
+.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+button {
+  flex: none; font: 600 13px "Inter", sans-serif; color: var(--text); background: #221d47;
+  border: 1px solid #3a3370; border-radius: 7px; padding: 7px 13px; cursor: pointer;
+}
+button:hover { background: #2d2660; }
+button:disabled { opacity: .5; cursor: default; }
+.primary { background: var(--accent); border-color: var(--accent); color: #1a0012; font-size: 15px; padding: 12px; }
+.primary:hover { background: #ff57c3; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+label.row { cursor: pointer; }
+input[role="switch"] {
+  appearance: none; flex: none; width: 38px; height: 22px; margin: 0; border-radius: 11px;
+  background: #3a3370; cursor: pointer; transition: background .15s;
+}
+input[role="switch"]::before {
+  content: ""; display: block; width: 16px; height: 16px; margin: 3px; border-radius: 50%;
+  background: #fff; transition: transform .15s;
+}
+input[role="switch"]:checked { background: var(--cyan); }
+input[role="switch"]:checked::before { transform: translateX(16px); background: var(--bg); }
+
+.note { color: var(--muted); font-size: 12.5px; min-height: 18px; }
+footer { flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 24px 14px; color: var(--muted); font-size: 12.5px; }
+footer span { margin-left: auto; }
+.link { background: none; border: 0; padding: 0; color: var(--cyan); font-weight: 500; font-size: 12.5px; }
+.link:hover { background: none; text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

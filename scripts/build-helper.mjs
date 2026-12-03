@@ -1,61 +1,52 @@
-// Builds the GoopKOS helper into one self-contained program for THIS computer's
-// OS: bundle the TypeScript with esbuild, then bake it into a copy of the Node
-// binary (Node's single-executable feature). Run it on Windows for the .exe and
-// on a Mac for the Mac program; a program can't be built for the other OS.
+// Builds the GoopKOS program for THIS computer's OS: bundles the TypeScript,
+// then electron-builder wraps it into an installer.
 //
-//   pnpm helper:build        -> dist/helper/goopkos-helper-<os>-<arch>[.exe]
-import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
-import { join } from "node:path";
-import { build } from "esbuild";
+//   pnpm helper:build   -> dist/helper/GoopKOS-Setup.exe, or the Mac .dmg
+//
+// The program without its installer is in dist/helper/win-unpacked, for trying it.
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { build as bundle } from "esbuild";
+import { build as pack } from "electron-builder";
 
-const platform = process.platform; // win32 | darwin | linux
-const os = platform === "win32" ? "win" : platform === "darwin" ? "mac" : "linux";
-const name = `goopkos-helper-${os}-${process.arch}${platform === "win32" ? ".exe" : ""}`;
+const src = "apps/helper";
+const stage = "dist/helper-build";
+const pkg = JSON.parse(readFileSync(join(src, "package.json"), "utf8"));
+rmSync(stage, { recursive: true, force: true });
+rmSync("dist/helper", { recursive: true, force: true });
+mkdirSync(stage, { recursive: true });
 
-const work = "dist/helper-build";
-const out = "dist/helper";
-rmSync(work, { recursive: true, force: true });
-mkdirSync(work, { recursive: true });
-mkdirSync(out, { recursive: true });
+const common = { bundle: true, logLevel: "warning", target: "es2023" };
+const node = { ...common, platform: "node", format: "cjs", external: ["electron"] };
+await bundle({ ...node, entryPoints: [join(src, "src/main.ts")], outfile: join(stage, "main.js") });
+await bundle({ ...node, entryPoints: [join(src, "src/preload.ts")], outfile: join(stage, "preload.js") });
+await bundle({ ...common, platform: "browser", entryPoints: [join(src, "ui/renderer.ts")], outfile: join(stage, "renderer.js") });
+copyFileSync(join(src, "ui/index.html"), join(stage, "index.html"));
+// The css names its fonts and picture; they are copied in next to it.
+copyFileSync(join(src, "ui/app.css"), join(stage, "app.css"));
+cpSync(join(src, "assets"), stage, { recursive: true });
+copyFileSync("apps/web/public/night-city.jpg", join(stage, "night-city.jpg"));
 
-// 1. One CommonJS file with everything inside (SEA runs a single script).
-await build({
-  entryPoints: ["apps/helper/src/main.ts"],
-  bundle: true,
-  platform: "node",
-  format: "cjs",
-  target: "node22",
-  outfile: join(work, "helper.cjs"),
-  logLevel: "warning",
-});
-
-// 2. The blob Node injects.
 writeFileSync(
-  join(work, "sea-config.json"),
-  JSON.stringify({
-    main: join(work, "helper.cjs"),
-    output: join(work, "helper.blob"),
-    disableExperimentalSEAWarning: true,
-  }),
+  join(stage, "package.json"),
+  JSON.stringify({ name: "goopkos", version: pkg.version, description: "GoopKOS", author: "GoopKOS", main: "main.js" }),
 );
-execFileSync(process.execPath, ["--experimental-sea-config", join(work, "sea-config.json")], { stdio: "inherit" });
 
-// 3. A copy of this Node, with the blob injected.
-const exe = join(out, name);
-copyFileSync(process.execPath, exe);
-if (platform !== "win32") chmodSync(exe, 0o755);
-if (platform === "darwin") execFileSync("codesign", ["--remove-signature", exe], { stdio: "inherit" });
-
-const postject = join("node_modules", "postject", "dist", "cli.js");
-const args = [
-  postject, exe, "NODE_SEA_BLOB", join(work, "helper.blob"),
-  "--sentinel-fuse", "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
-];
-if (platform === "darwin") args.push("--macho-segment-name", "NODE_SEA");
-execFileSync(process.execPath, args, { stdio: "inherit" });
-
-// macOS refuses to run a modified binary until it is (ad hoc) signed again.
-if (platform === "darwin") execFileSync("codesign", ["--sign", "-", exe], { stdio: "inherit" });
-
-console.log(`built ${exe}`);
+await pack({
+  projectDir: resolve(stage),
+  publish: "never", // the GitHub workflow attaches the files to the release
+  config: {
+    appId: "app.goopkos.desktop",
+    productName: "GoopKOS",
+    electronVersion: pkg.devDependencies.electron,
+    electronLanguages: ["en", "en-US"],
+    npmRebuild: false,
+    directories: { output: resolve("dist/helper") },
+    icon: resolve(src, "assets/icon.png"),
+    // Where installed copies look for a newer version of the program.
+    publish: { provider: "generic", url: "https://github.com/HeatMarie/goopKOS/releases/latest/download" },
+    win: { target: "nsis" },
+    nsis: { artifactName: "GoopKOS-Setup.${ext}" },
+    mac: { target: ["dmg", "zip"], identity: "-", artifactName: "GoopKOS-mac-${arch}.${ext}", category: "public.app-category.games" },
+  },
+});

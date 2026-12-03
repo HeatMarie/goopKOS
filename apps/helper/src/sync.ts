@@ -50,21 +50,35 @@ export class Syncer {
   private client: KosClient;
   private install: Install;
   private log: Log;
+  private changed: () => void;
+  private uploadError: string | null = null;
+  private pullError: string | null = null;
+  private lastPull: { at: number; entries: number } | null = null;
   private sent = loadSent();
   private busy = false;
   private lastWebData = "";
   private signatures = new Map<string, string>();
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(site: string, apiKey: string, install: Install, log: Log) {
+  constructor(site: string, apiKey: string, install: Install, log: Log, changed: () => void) {
     this.client = new KosClient({ baseUrl: site, apiKey });
     this.install = install;
     this.log = log;
+    this.changed = changed;
     try {
       this.lastWebData = webDataBody(readFileSync(this.webDataPath(), "utf8"));
     } catch {
       /* first run */
     }
+  }
+
+  /** For the window: how the last round went. */
+  get status(): { at: number | null; entries: number | null; error: string | null } {
+    return {
+      at: this.lastPull?.at ?? null,
+      entries: this.lastPull?.entries ?? null,
+      error: this.uploadError ?? this.pullError,
+    };
   }
 
   private webDataPath(): string {
@@ -102,12 +116,14 @@ export class Syncer {
         for (const inc of fresh) if (!refused.has(inc.clientId)) this.sent[inc.clientId] = inc.occurredAt;
         saveSent(this.sent);
         total += result.inserted;
-        this.log(`sent ${fresh.length} kill(s) to the site (${result.inserted} new)`);
+        this.log(`Sent ${fresh.length} new ${fresh.length === 1 ? "entry" : "entries"} from your game to the site.`);
       }
+      this.uploadError = null;
     } catch (err) {
-      this.log(`could not send kills: ${describe(err)}`);
+      this.uploadError = describe(err);
     } finally {
       this.busy = false;
+      this.changed();
     }
     return total;
   }
@@ -117,17 +133,21 @@ export class Syncer {
     try {
       const { generatedAt, incidents } = await this.client.exportIncidents();
       const { lua, count } = webDataLua(incidents, generatedAt);
+      this.lastPull = { at: Date.now(), entries: count };
+      this.pullError = null;
       if (webDataBody(lua) === this.lastWebData) return 0;
       if (!existsSync(join(this.install.addons, "GoopKOS"))) return 0;
       const target = this.webDataPath();
       writeFileSync(target + ".tmp", lua, "utf8");
       renameSync(target + ".tmp", target);
       this.lastWebData = webDataBody(lua);
-      this.log(`the site's list changed: ${count} entries ready. Type /reload in game to load them.`);
+      this.log("The kill list changed. Type /reload in game to load it.");
       return count;
     } catch (err) {
-      this.log(`could not fetch the site's list: ${describe(err)}`);
+      this.pullError = describe(err);
       return 0;
+    } finally {
+      this.changed();
     }
   }
 

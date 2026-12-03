@@ -14,26 +14,28 @@ Threat level and a bounty, and getting revenge earns points and gold.
 
 ## Install
 
-You need WoW Forever and the addon. The easy way is the **GoopKOS program**; the
-manual way is to copy the addon folder yourself.
+There are two ways to get GoopKOS. You only need one.
+
+| | GoopKOS program | Just the addon |
+| --- | --- | --- |
+| **Pick it if** | you want it all done for you (best for most people) | you don't want another program on your computer |
+| **Installing and updating the addon** | done for you | you copy the files yourself |
+| **Sharing in game with friends who are online** | yes | yes |
+| **Syncing with the website and Discord** | yes | no |
 
 ### Option 1: the GoopKOS program (recommended)
 
 1. Open the website and press **Get the addon**.
-2. Download the program for your computer (Windows or Mac) and run it.
-3. It finds your WoW Forever folder (it asks if it cannot), installs the addon,
-   and keeps it up to date. Choose how it should run:
-   - **In the background**: it starts with your computer and keeps your list in
-     sync while you play (it can start automatically).
-   - **Only when I open it**: it updates, syncs once, and closes.
+2. Download GoopKOS for Windows or Mac and open the file. On Windows it installs
+   itself; on a Mac, drag it to Applications.
+3. It finds your WoW Forever folder and installs the addon. If it cannot find the
+   folder, it asks you to choose it.
 4. Start WoW. At character select, press **AddOns** and make sure **GoopKOS** is ticked.
 
-When a newer addon is out, the program asks before updating. Left running, it checks
-every 30 minutes: type **U** and press Enter in its window to update, then `/reload` in game.
-(On a Mac, when it started with the computer, there is no window, so it updates by itself.)
-
-To change how it runs later, start it again with `--settings`. The program keeps
-its settings in `%APPDATA%\GoopKOS` (Windows) or `~/Library/Application Support/GoopKOS` (Mac).
+When a newer addon is out, press **Update addon** in the program, then `/reload` in game.
+Closing the window leaves GoopKOS syncing, with its icon by the clock; right-click the
+icon to quit. Three switches in the window change that, start it with your computer, and
+update the addon without asking.
 
 If the download buttons are greyed out, the program has not been published yet:
 use Option 2.
@@ -222,7 +224,7 @@ In Discord:
 | The window does not open | If something is broken the addon now says so in chat in red: send that line to Heat. `/kos status` shows the rest |
 | No "Who killed you?" window when I died | It opens when the game's death recap names a player who hit you (nameplates not needed), or the addon saw an enemy player in the last three minutes. Check `/kos recap` right after dying to see what the game recorded, check Settings → "Open Who killed you? when I die", and note it is off in battlegrounds. `/kos death` opens it by hand, `/kos add Name` logs someone directly |
 | I do not see `[KOS]` tags or banners | Press **V** to turn enemy nameplates on, or type `/kos nearby on`. `/kos nearby` explains what it sees for your target. Banners are off inside instances and battlegrounds |
-| Entries from the website are missing | Type `/reload` after the GoopKOS program says the list changed. The program must be running or have run recently |
+| Entries from the website are missing | Type `/reload` after the GoopKOS program says the kill list changed. The program must be running or have run recently |
 | Friends' entries are not arriving | `/kos status` should show it is connected to the sharing channel. Sharing needs you to be logged in at the same time as someone else, and `/kos sync on` |
 | The list looks different from the website | The addon shows the last 90 days; the website shows everything |
 | `/kos add Name` logged the wrong name | Two-word names need quotes: `/kos add "First Last"` |

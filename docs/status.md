@@ -125,10 +125,11 @@ background watching, site down. It works. Fixed:
   until the next login. In background mode it now keeps trying every 30 seconds.
 - [x] The Mac "unknown publisher" steps on the site now cover macOS 15 and later.
 
-**Launched 2026-12-03** (`helper-v0.1.0`): the site's download buttons are on. 0.2.0 asks
-before updating the addon and checks for a newer one every 30 minutes while running. The
-version it compares against is `ADDON_VERSION`, served by `/api/helper/config`. The program
-does not update itself. The Mac build has not been run on a real Mac.
+**Rebuilt as a desktop app, 2026-12-03 (0.3.0):** a window, an icon by the clock and an
+installer instead of the console program (0.1 and 0.2). It checks for a newer addon every
+30 minutes and updates itself on Windows. The version it compares the addon against is
+`ADDON_VERSION`, served by `/api/helper/config`. Not signed, so Windows and macOS warn about
+an unknown publisher. The Mac build has not been run on a real Mac.
 
 ## Blocked on the owner
 
