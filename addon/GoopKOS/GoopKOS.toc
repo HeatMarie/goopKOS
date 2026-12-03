@@ -2,7 +2,7 @@
 ## Title: GoopKOS
 ## Notes: Shared kill-on-sight list for In Goop We Trust
 ## Author: Heat
-## Version: 0.10.9
+## Version: 0.10.10
 ## SavedVariables: GoopKOSDB
 
 WebData.lua

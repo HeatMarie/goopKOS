@@ -1,7 +1,8 @@
 # Status
 
-Last updated: 2026-12-02. Addon version **0.10.9**. Branch `main`. Everything up to
-0.10.8 is committed and pushed; 0.10.9 is the code-review fixes (see below).
+Last updated: 2026-12-03. Addon version **0.10.10**. `main` holds 0.10.8; the branch
+`claude/great-babbage-az3gvq` holds the code-review fixes (0.10.9) and the pop-up
+fixes (0.10.10) below, with every test passing.
 
 Start here, then [roadmap.md](roadmap.md) (what is done and what is left, in the
 order to build it), [questions.md](questions.md) (what is still open) and
@@ -56,20 +57,61 @@ Fixed:
   every file, the zip and version are current), the parser, the API client, and the new
   sync behavior.
 
-The review environment had no package access, so the Lua tests (which need `fengari`)
-were **not run** here; the parser, client, scoring and static tests were. The zip was
-rebuilt with a small stand-in for `pnpm addon:zip` (same files and contents). Run
-`pnpm test` and `pnpm addon:zip` yourself before shipping 0.10.9.
+On 12-02 the Lua tests could not be run (no package access). On 12-03 they were:
+all of 0.10.9 passes, and the zip is now built by `pnpm addon:zip` itself.
+
+## "The pop-up is not showing", 2026-12-03 (addon 0.10.10)
+
+A player reported a pop-up not showing (which one was not said). Both the death window
+and `/kos open` were run on a new strict fake client (`addon/test/strict.test.mjs`): a
+fresh install, every tab, every button. **No Lua error was found in either.** What was
+found, and fixed:
+
+- [x] **The death window stayed closed without a word** when no enemy player had been
+  seen in the last three minutes and the death recap named nobody. That is normal with
+  enemy nameplates off, where the addon only sees who you target. It now looks at the
+  recap a second time (it can arrive late), and if there is still nobody it says so in
+  chat, with `/kos add Name` and, when nameplates are off, how to turn them on. Quiet
+  for plain monster deaths, inside instances, and at most once in five minutes.
+- [x] **A recap from an earlier death could be offered for a new one** if the game had
+  not filled the new recap yet. A recap is now used once.
+- [x] **Any error while building a window was invisible** (the game hides Lua errors by
+  default) and left the window half-built until `/reload`. Both windows now report the
+  error in chat and start clean on the next try.
+- [x] **`/goopkos`** is a second name for `/kos`, in case another addon owns `/kos`.
+- [x] **`/kos status`** prints what the pop-ups depend on, so "nothing showed" can be
+  answered with one line from the player.
+
+Not verifiable from here: anything specific to that player's game client. Ask them for
+the output of `/kos status` (or `/goopkos status`) and any red GoopKOS line in chat.
+
+## The helper program, 2026-12-03
+
+Built here and run end to end against a stand-in site and a stand-in WoW folder:
+first-run install, update of an older addon (keeps `WebData.lua`), upload, download,
+background watching, site down. It works. Fixed:
+
+- [x] **Started with the computer before the network is up, it gave up** and never synced
+  until the next login. In background mode it now keeps trying every 30 seconds.
+- [x] The Mac "unknown publisher" steps on the site now cover macOS 15 and later.
+
+**It has not been launched:** there is no GitHub release, so the site's download buttons
+are hidden, and the build workflow has never run. See "Blocked on the owner".
 
 ## Blocked on the owner
 
-- [ ] **Run `pnpm test`** and `pnpm addon:zip` (see above), then commit.
+- [ ] **Merge the branch** `claude/great-babbage-az3gvq` into `main` and deploy, so the
+  site serves the 0.10.10 zip.
+- [ ] **Launch the helper program:** run the **Build the GoopKOS program** workflow by
+  hand once (Actions tab) and try the Windows build on a real PC, then push the tag
+  `helper-v0.1.0` to publish it. Check `GOOPKOS_HELPER_KEY` is set in Vercel
+  (`/api/helper/config` answers 503 without it and the program cannot sync).
 - [ ] **Run `pnpm db:apply`** on the live database if it has not been done since the
   `death_id`, `flags`, `hp`, `dead` and `reporter_account` columns were added. The site
   code reads them.
 - [ ] **Restart `pnpm watch`** so it loads the new shared code.
 - [ ] **Deploy to Vercel** after `db:apply`.
-- [ ] **Try 0.10.9 in game**: `/kos version`, then log in with a friend online and check
+- [ ] **Try 0.10.10 in game**: `/kos version`, then log in with a friend online and check
   `/kos status` says the sharing channel is connected and that you see "sharing N KOS
   entries" a few seconds after login. Report layout problems with a screenshot: the window is only
   tested against stand-in frames.

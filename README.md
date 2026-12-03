@@ -80,6 +80,7 @@ bindings for **Goop my target**, **Who can I goop?** (recent enemies),
 
 | Command | What it does |
 | --- | --- |
+| `/goopkos ...` | The same as `/kos ...`. Use it if another addon has taken `/kos` |
 | `/kos open` | Opens or closes the window. `/kos bounties`, `/kos leaderboard`, `/kos settings`, `/kos hunts`, `/kos ledger` open it on that tab |
 | `/kos` | Logs your current target as `ganked` |
 | `/kos camped the flight path` | The same, with everything after `/kos` as the note |
@@ -97,7 +98,7 @@ bindings for **Goop my target**, **Who can I goop?** (recent enemies),
 | `/kos nearby [on\|off\|far\|near]` | Why a "KOS nearby" banner did or did not appear. `on`/`off` switch the game's enemy nameplates, `far` draws them out to 60 yards |
 | `/kos badge up\|down\|left\|right\|above\|below\|reset` | Move the `[KOS]` tag on nameplates |
 | `/kos plates on\|off` · `/kos sync on\|off` | The nameplate tag, and sharing with other GoopKOS users |
-| `/kos status` | Your entries, faction, and whether sharing is connected |
+| `/kos status` | Your entries, faction, whether sharing is connected, and what the pop-ups depend on (settings, enemies seen, nameplates) |
 | `/kos version` | The addon version you have |
 
 ## When you die
@@ -110,6 +111,12 @@ logged as a kill on you, and a gank by three makes all three wanted.
 Two buttons tag how it happened. **Camped me** means they kept killing you (the time
 you spent dead is added when you resurrect). **Quest / escort** means they sabotaged
 a quest. Both make the enemy more dangerous on the list.
+
+If the addon saw no enemy player near you, there is nobody to offer, so no window
+opens. It says so in chat (at most once every five minutes) and you can log the
+killer by name with `/kos add Name`. This mostly happens with enemy nameplates off:
+the game then only shows the addon the enemies you target. `/kos nearby on` turns
+them on.
 
 Everyone you log from one death is saved as one death, so the list can show who runs
 together ("ganks with ...").
@@ -205,7 +212,9 @@ In Discord:
 | Problem | What to try |
 | --- | --- |
 | GoopKOS is not listed at character select | The folder must be `...\_forever_\Interface\AddOns\GoopKOS\` and contain `GoopKOS.toc`. If it still does not appear, try `_retail_\Interface\AddOns\` |
-| Nothing happens when I type `/kos` | Check GoopKOS is ticked under AddOns and type `/reload`. `/kos version` should print a number |
+| Nothing happens when I type `/kos`, or something else answers | Another addon may own `/kos`: type `/goopkos open` instead, or click the minimap skull. Otherwise check GoopKOS is ticked under AddOns and type `/reload`. `/kos version` should print a number |
+| The window does not open | If something is broken the addon now says so in chat in red: send that line to Heat. `/kos status` shows the rest |
+| No "Who killed you?" window when I died | It only opens when the addon saw an enemy player in the last three minutes or the game's death recap names one. Turn enemy nameplates on (`/kos nearby on`), check Settings → "Open Who killed you? when I die", and note it is off in battlegrounds. `/kos death` opens it by hand, `/kos add Name` logs someone directly |
 | I do not see `[KOS]` tags or banners | Press **V** to turn enemy nameplates on, or type `/kos nearby on`. `/kos nearby` explains what it sees for your target. Banners are off inside instances and battlegrounds |
 | Entries from the website are missing | Type `/reload` after the GoopKOS program says the list changed. The program must be running or have run recently |
 | Friends' entries are not arriving | `/kos status` should show it is connected to the sharing channel. Sharing needs you to be logged in at the same time as someone else, and `/kos sync on` |

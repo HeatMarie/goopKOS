@@ -103,8 +103,9 @@ export function GetAddon({ onClose }: { onClose: () => void }) {
               </div>
               <p style={{ ...step, fontSize: 12.5 }}>
                 Your computer may warn about an unknown publisher. On Windows click <strong>More info</strong>, then{" "}
-                <strong>Run anyway</strong>. On a Mac, right-click the program, choose <strong>Open</strong>, then{" "}
-                <strong>Open</strong> again.
+                <strong>Run anyway</strong>. On a Mac, right-click the program and choose <strong>Open</strong>. If
+                it still refuses, open <strong>System Settings → Privacy &amp; Security</strong> and press{" "}
+                <strong>Open Anyway</strong>.
               </p>
             </>
           )}

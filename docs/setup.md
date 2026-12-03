@@ -107,6 +107,10 @@ pnpm --filter @goopkos/helper start --settings   # change how it runs
 pnpm helper:build                                # package for this OS -> dist/helper/
 ```
 
+Started with the computer, it keeps trying to reach the site every 30 seconds until
+the network is up. On Windows it is a console program, so in background mode a console
+window stays open (closing it stops the sync).
+
 A program can only be built on the OS it is for. The **Build the GoopKOS program**
 workflow builds Windows and Apple-silicon Mac versions: run it from the Actions tab for
 test builds, or push a tag like `helper-v0.1.0` to publish them as a GitHub release.

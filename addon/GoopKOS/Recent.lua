@@ -117,27 +117,32 @@ function KOS.RecapSourceTag(e)
   return KOS.IsEnemyFaction(nil, guid) and "player, enemy" or "player"
 end
 
+--- Enemy players in the newest death recap, and what that recap was:
+--- { id, onlyMobs } or nil when there is none to read. onlyMobs is true when every
+--- hit came from something we could read and none of it was a player.
 local function recapEnemies()
   local out = {}
-  if not C_DeathRecap or not C_DeathRecap.GetRecapEvents then return out end
+  if not C_DeathRecap or not C_DeathRecap.GetRecapEvents then return out, nil end
 
   local ids = KOS.RecapIds()
   local newest = ids[#ids]
-  if not newest then return out end
+  if not newest then return out, nil end
   local ok, events = pcall(C_DeathRecap.GetRecapEvents, newest)
-  if not ok or type(events) ~= "table" then return out end
+  if not ok or type(events) ~= "table" then return out, nil end
 
-  local seen = {}
+  local seen, onlyMobs = {}, #events > 0
   for _, e in ipairs(events) do
     local guid, name = e.sourceGUID, e.sourceName
-    if readable(guid) and readable(name) and type(guid) == "string" and guid:match("^Player%-")
-      and KOS.IsEnemyFaction(nil, guid) and not seen[name:lower()] then
+    local isPlayer = readable(guid) and type(guid) == "string" and guid:match("^Player%-") ~= nil
+    -- A hidden source could be anyone, so it is not "only monsters".
+    if isPlayer or (guid ~= nil and not readable(guid)) then onlyMobs = false end
+    if isPlayer and readable(name) and KOS.IsEnemyFaction(nil, guid) and not seen[name:lower()] then
       seen[name:lower()] = true
       local ok, _, class = pcall(GetPlayerInfoByGUID, guid)
       out[#out + 1] = { name = name, class = ok and class or nil, hitYou = true, at = time() }
     end
   end
-  return out
+  return out, { id = newest, onlyMobs = onlyMobs }
 end
 
 local function label(e)
@@ -308,7 +313,17 @@ end
 --- are shown; with none and a maxAge, the window stays closed. first: extra
 --- entries (from the death recap) listed ahead of the ones we saw.
 function KOS:ShowRecent(kind, maxAge, first)
-  if not win then build() end
+  if not win then
+    -- The game hides Lua errors by default, so say it in chat; a half-made window
+    -- is thrown away so the next try starts clean.
+    local ok, err = pcall(build)
+    if not ok then
+      if win then pcall(win.Hide, win) end
+      win = nil
+      KOS.Say("|cffff4d6dthe enemy picker could not be built:|r " .. tostring(err) .. "  (please send this line to Heat)")
+      return 0
+    end
+  end
   win.kind = kind
   win.multi = (kind == "killed_me")
   win.picked = {}
@@ -457,6 +472,45 @@ f:RegisterEvent("UNIT_TARGET")
 -- event name errors, so ask nicely.
 pcall(f.RegisterEvent, f, "PLAYER_SOFT_ENEMY_CHANGED")
 
+-- Dying. The recap can arrive a moment after the death, so when there is nobody
+-- to show we look once more before giving up.
+local RECAP_WAITS = { 0.5, 1.5 }   -- seconds: after the death, then after the first look
+local HINT_EVERY  = 300            -- seconds between "I could not see who did it" lines
+local usedRecap, lastHint = nil, 0
+
+--- Nobody to offer after a death: say so once in a while, with what to do about
+--- it, instead of leaving the player wondering why no window came. Quiet when
+--- the recap shows it was only monsters, and inside instances.
+local function deathHint(recap)
+  if recap and recap.onlyMobs then return end
+  if IsInInstance and IsInInstance() then return end
+  if time() - lastHint < HINT_EVERY then return end
+  lastHint = time()
+  local platesOff = KOS.Alerts and KOS.Alerts.EnemyPlatesOn() == false
+  KOS.Say("you died, but no enemy player was seen near you, so there is nobody to pick. "
+    .. "If a player got you: /kos add Name."
+    .. (platesOff and " Enemy nameplates are off, so the addon only sees enemies you target: /kos nearby on turns them on." or ""))
+end
+
+local function openDeathWindow(attempt)
+  local ok, hitters, recap = pcall(recapEnemies)
+  if not ok then hitters, recap = nil, nil end
+  -- A recap we already used is from an earlier death: this one is not in yet.
+  if recap and recap.id == usedRecap then hitters, recap = nil, nil end
+
+  local shown = KOS:ShowRecent("killed_me", DEATH_WINDOW, hitters)
+  if shown > 0 then
+    if recap then usedRecap = recap.id end
+    return
+  end
+  if attempt < #RECAP_WAITS then
+    C_Timer.After(RECAP_WAITS[attempt + 1], function() openDeathWindow(attempt + 1) end)
+    return
+  end
+  if recap then usedRecap = recap.id end
+  deathHint(recap)
+end
+
 -- Battlegrounds and arenas: everyone is an enemy and deaths are constant, so
 -- no tracking, death window or revenge prompt there. /kos recent still works.
 local function inPvPInstance()
@@ -505,9 +559,11 @@ f:SetScript("OnEvent", function(_, event, unit)
     if GoopKOSDB and GoopKOSDB.deathWindowOff then return end
     -- Last look at every plate still up, then give the recap a moment to fill.
     for i = 1, 40 do remember("nameplate" .. i) end
-    C_Timer.After(0.5, function()
-      local ok, hitters = pcall(recapEnemies)
-      KOS:ShowRecent("killed_me", DEATH_WINDOW, ok and hitters or nil)
+    C_Timer.After(RECAP_WAITS[1], function()
+      local ok, err = pcall(openDeathWindow, 1)
+      if not ok then
+        KOS.Say("|cffff4d6dthe \"who killed you\" window could not open:|r " .. tostring(err) .. "  (please send this line to Heat)")
+      end
     end)
   end
 end)

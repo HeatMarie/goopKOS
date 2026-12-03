@@ -26,6 +26,16 @@ they run as TypeScript directly.
     tests were mutation-checked (removing the setting checks makes them fail).
   - **Limit:** proves logic and click behavior. It does **not** prove how the
     window looks (sizes, overlaps, fonts). Only opening it in game does.
+- **`addon/test/strict.test.mjs`** runs the same Lua on a **strict** fake client, the way
+  a new player meets it: frames only have the methods their real type has and check
+  their arguments, errors in event handlers, timers and clicks are collected instead of
+  swallowed (`fire` in the suite above uses `pcall`), saved data starts as nil, files
+  load in TOC order, timers run on demand. It logs in, opens every tab, enters, clicks
+  and double-clicks every button, scrolls and types, with an empty list and a full one;
+  runs the death window (enemies seen, nobody seen, late recap, monsters only, a used
+  recap), banners, nameplate tags, the tooltip, the Revenge? box and the slash commands;
+  and checks that a window that fails to build says so in chat. The fake API both suites
+  share is in `addon/test/stubs.mjs`.
 - **`addon/test/lint.test.mjs`**: static checks, no Lua interpreter needed. Every
   `KOS:Method()` / `KOS.Func()` / `KOS.Module.Func()` that is called is defined somewhere (a call
   to a missing function only fails when its timer or event finally fires, which the
@@ -79,7 +89,7 @@ repeat: install `@electric-sql/pglite` somewhere outside the repo and replay
 
 Restart WoW first (new files). Then:
 (`BNGetInfo()` is already confirmed: it works, the BattleTag is the second value.)
-1. `/kos version` says 0.10.9. `/kos open` opens the window; try every tab.
+1. `/kos version` says 0.10.10. `/kos open` opens the window; try every tab.
    A few seconds after login `/kos status` should say the sharing channel is connected.
 2. Minimap skull appears; click, right-click, drag.
 3. Target or mouse over a few Horde players, `/kos death`, tick some, press

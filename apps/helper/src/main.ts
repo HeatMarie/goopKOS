@@ -9,6 +9,7 @@ const SITE = (process.env.GOOPKOS_SITE || "https://goop-kos.vercel.app").replace
 const args = new Set(process.argv.slice(2));
 const BACKGROUND = args.has("--background"); // set by the start-with-computer entry: never ask anything
 const SETTINGS = args.has("--settings");
+const RETRY_MS = Number(process.env.GOOPKOS_RETRY_MS) || 30_000; // between tries to reach the site in background mode
 
 // Read answers as a stream of lines, so typed input and piped input both work.
 const lines = BACKGROUND ? null : createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -90,11 +91,22 @@ async function main(): Promise<void> {
   cfg.wowDir = install.gameDir;
   saveConfig(cfg);
 
+  // Started with the computer, the network is often not up yet. A background run
+  // keeps trying; a run someone opened by hand says so and lets them close it.
+  const keepTrying = cfg.mode === "background";
   let remote: RemoteConfig | null = null;
-  try {
-    remote = await fetchRemoteConfig(SITE);
-  } catch (err) {
-    stamp(`can't reach the GoopKOS site (${err instanceof Error ? err.message : err}). No updates or syncing until it's back.`);
+  for (let attempt = 1; !remote; attempt++) {
+    try {
+      remote = await fetchRemoteConfig(SITE);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      if (!keepTrying) {
+        stamp(`can't reach the GoopKOS site (${why}). No updates or syncing until it's back.`);
+        break;
+      }
+      if (attempt === 1) stamp(`can't reach the GoopKOS site yet (${why}). Trying again every ${RETRY_MS / 1000} seconds.`);
+      await new Promise((r) => setTimeout(r, RETRY_MS));
+    }
   }
 
   if (remote) {

@@ -1468,22 +1468,43 @@ local function build()
   win:Hide()
 end
 
+--- The game hides Lua errors unless the player turned them on, so a window that
+--- fails would just "not show up". Say what went wrong in chat instead.
+local function report(what, err)
+  say("|cffff4d6d" .. what .. ":|r " .. tostring(err) .. "  (please send this line to Heat)")
+end
+
+--- Build the window if it is not built yet. Returns false (after saying why) when
+--- that failed; the half-made window is thrown away so the next try starts clean.
+local function ensureBuilt()
+  if win then return true end
+  local ok, err = pcall(build)
+  if ok then return true end
+  if win then pcall(win.Hide, win) end
+  win, current, tabs = nil, nil, {}
+  report("the GoopKOS window could not be built", err)
+  return false
+end
+
 --- Open the window, on a tab if one is named. Asking for the tab that is
 --- already showing closes it, so the same key opens and closes it.
 function KOS:ToggleWindow(tab)
-  if not win then build() end
+  if not ensureBuilt() then return end
   if tab and not tabs[tab] then tab = nil end
   if win:IsShown() and (not tab or tab == current) then
     win:Hide()
     return
   end
-  setTab(tab or current or "list")
-  win:Show()
+  local ok, err = pcall(function()
+    setTab(tab or current or "list")
+    win:Show()
+  end)
+  if not ok then report("the GoopKOS window could not open", err) end
 end
 
 --- Open the Bounties tab with this enemy chosen, ready for gold.
 function KOS.PledgeOn(p)
-  if not win then build() end
+  if not ensureBuilt() then return end
   setTab("bounties")
   win:Show()
   tabs.bounties:Focus(p)
