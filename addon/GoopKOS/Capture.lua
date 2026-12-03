@@ -36,6 +36,16 @@ local function isEnemyFaction(unit, guid)
 end
 KOS.IsEnemyFaction = isEnemyFaction
 
+--- True only when we KNOW this player is on our own side. The game cannot always
+--- say (it may hold nothing about a player you never targeted or saw a nameplate
+--- for), and then the answer is false: unknown is not friendly.
+function KOS.IsKnownFriendly(guid)
+  local mine = UnitFactionGroup("player")
+  local ok, _, _, _, race = pcall(GetPlayerInfoByGUID, guid)
+  local theirs = ok and race and RACE_FACTION[race] or nil
+  return theirs ~= nil and theirs == mine
+end
+
 -- Every chat line goes through here, so the voice stays in one place.
 local GOOP = "|cff7dff3aGoop|r "
 function KOS.Say(text) print(GOOP .. text) end

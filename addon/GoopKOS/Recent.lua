@@ -136,7 +136,10 @@ local function recapEnemies()
     local isPlayer = readable(guid) and type(guid) == "string" and guid:match("^Player%-") ~= nil
     -- A hidden source could be anyone, so it is not "only monsters".
     if isPlayer or (guid ~= nil and not readable(guid)) then onlyMobs = false end
-    if isPlayer and readable(name) and KOS.IsEnemyFaction(nil, guid) and not seen[name:lower()] then
+    -- Any player in the recap who is not known to be on our side counts. Asking for
+    -- "known enemy" would lose exactly the people this is for: with nameplates off
+    -- the game may know nothing about a ganker except that they hit you.
+    if isPlayer and readable(name) and not KOS.IsKnownFriendly(guid) and not seen[name:lower()] then
       seen[name:lower()] = true
       local ok, _, class = pcall(GetPlayerInfoByGUID, guid)
       out[#out + 1] = { name = name, class = ok and class or nil, hitYou = true, at = time() }
@@ -489,7 +492,7 @@ local function deathHint(recap)
   local platesOff = KOS.Alerts and KOS.Alerts.EnemyPlatesOn() == false
   KOS.Say("you died, but no enemy player was seen near you, so there is nobody to pick. "
     .. "If a player got you: /kos add Name."
-    .. (platesOff and " Enemy nameplates are off, so the addon only sees enemies you target: /kos nearby on turns them on." or ""))
+    .. (platesOff and " The game's death recap named no player this time; with enemy nameplates on (/kos nearby on) the addon also sees who is around you." or ""))
 end
 
 local function openDeathWindow(attempt)

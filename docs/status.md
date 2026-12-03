@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-03. Addon version **0.10.10**. `main` holds 0.10.8; the branch
+Last updated: 2026-12-03. Addon version **0.10.11**. `main` holds 0.10.8; the branch
 `claude/great-babbage-az3gvq` holds the code-review fixes (0.10.9) and the pop-up
 fixes (0.10.10) below, with every test passing.
 
@@ -78,6 +78,11 @@ found, and fixed:
 - [x] **Any error while building a window was invisible** (the game hides Lua errors by
   default) and left the window half-built until `/reload`. Both windows now report the
   error in chat and start clean on the next try.
+- [x] **The death recap now works on its own (0.10.11).** A player in the recap was only
+  offered if the game could say they were an enemy, and for someone you never targeted
+  or saw a nameplate for it often cannot, so with nameplates off the recap entry was
+  thrown away. Now every player in the recap is offered unless they are known to be on
+  our side. Nameplates are not needed for the death window.
 - [x] **`/goopkos`** is a second name for `/kos`, in case another addon owns `/kos`.
 - [x] **`/kos status`** prints what the pop-ups depend on, so "nothing showed" can be
   answered with one line from the player.
@@ -101,7 +106,7 @@ are hidden, and the build workflow has never run. See "Blocked on the owner".
 ## Blocked on the owner
 
 - [ ] **Merge the branch** `claude/great-babbage-az3gvq` into `main` and deploy, so the
-  site serves the 0.10.10 zip.
+  site serves the 0.10.11 zip.
 - [ ] **Launch the helper program:** run the **Build the GoopKOS program** workflow by
   hand once (Actions tab) and try the Windows build on a real PC, then push the tag
   `helper-v0.1.0` to publish it. Check `GOOPKOS_HELPER_KEY` is set in Vercel
@@ -111,7 +116,7 @@ are hidden, and the build workflow has never run. See "Blocked on the owner".
   code reads them.
 - [ ] **Restart `pnpm watch`** so it loads the new shared code.
 - [ ] **Deploy to Vercel** after `db:apply`.
-- [ ] **Try 0.10.10 in game**: `/kos version`, then log in with a friend online and check
+- [ ] **Try 0.10.11 in game**: `/kos version`, then log in with a friend online and check
   `/kos status` says the sharing channel is connected and that you see "sharing N KOS
   entries" a few seconds after login. Report layout problems with a screenshot: the window is only
   tested against stand-in frames.

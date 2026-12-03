@@ -382,7 +382,7 @@ test("dying with nobody seen: looks a second time, then says why no window came,
   const hint = t.printed().filter((l) => /nobody to pick/.test(l));
   assert.equal(hint.length, 1, "one line of explanation");
   assert.match(hint[0], /\/kos add Name/);
-  assert.match(hint[0], /nameplates are off/, "and the likely reason, when enemy nameplates are off");
+  assert.match(hint[0], /nameplates on/, "and the likely reason, when enemy nameplates are off");
 
   // Dying again straight away does not repeat it (corpse runs in a bad zone).
   t.run(`printed = {}; fire("PLAYER_DEAD"); runTimers(3)`);
@@ -402,6 +402,35 @@ test("dying: an enemy who shows up in the recap on the second look still opens t
     assert(textOnScreen("Late Rogue"), "with the name from the recap")`);
   assert.deepEqual(t.errors(), []);
   assert.ok(!t.printed().some((l) => /nobody to pick/.test(l)));
+});
+
+test("nameplates off: a ganker the game knows nothing about still comes from the recap; a known friend does not", () => {
+  const t = boot();
+  t.run(`
+    -- Nothing targeted, no nameplates: the recap is all we have.
+    GetPlayerInfoByGUID = function(guid)
+      if guid == "Player-1-FRIEND" then return "Mage", "MAGE", "Human", "Human" end
+      return nil   -- never seen: the game has no class or race for them
+    end
+    C_DeathRecap = { GetRecapEvents = function(id)
+      if id ~= 5 then return {} end
+      return {
+        { sourceGUID = "Player-1-STRANGER", sourceName = "Unseen Rogue" },
+        { sourceGUID = "Player-1-STRANGER", sourceName = "Unseen Rogue" },
+        { sourceGUID = "Player-1-FRIEND", sourceName = "Friendly Mage" },
+        { sourceGUID = "Creature-0-1-2", sourceName = "Boar" },
+      }
+    end }
+    assert(#KOS:RecentEnemies() == 0, "nobody was seen")
+    fire("PLAYER_DEAD"); runTimers(1)
+    assert(GoopKOSRecentWindow and GoopKOSRecentWindow:IsShown(), "the window opens from the recap alone")
+    assert(textOnScreen("Unseen Rogue"), "the unknown player who hit us is offered")
+    assert(not textOnScreen("Friendly Mage") and not textOnScreen("Boar"), "our own side and monsters are not")
+    local w = GoopKOSRecentWindow
+    assert(w.log.label.text == "Log 1 killer", "and is already ticked: " .. w.log.label.text)
+    try("Log", w.log.scripts.OnClick, w.log)
+    assert(#GoopKOSDB.incidents == 1 and GoopKOSDB.incidents[1].name == "Unseen Rogue" and GoopKOSDB.incidents[1].kind == "killed_me")`);
+  assert.deepEqual(t.errors(), []);
 });
 
 test("dying to monsters only (the recap says so) stays quiet", () => {

@@ -112,11 +112,13 @@ Two buttons tag how it happened. **Camped me** means they kept killing you (the 
 you spent dead is added when you resurrect). **Quest / escort** means they sabotaged
 a quest. Both make the enemy more dangerous on the list.
 
-If the addon saw no enemy player near you, there is nobody to offer, so no window
-opens. It says so in chat (at most once every five minutes) and you can log the
-killer by name with `/kos add Name`. This mostly happens with enemy nameplates off:
-the game then only shows the addon the enemies you target. `/kos nearby on` turns
-them on.
+**You do not need enemy nameplates on for this.** The window is filled from the game's
+death recap first, which lists every player who hit you whether or not you saw them.
+Nameplates only add the enemies who were around you, as a second source.
+
+If the recap names no player and the addon saw no enemy near you, there is nobody to
+offer, so no window opens. It says so in chat (at most once every five minutes) and
+you can log the killer by name with `/kos add Name`.
 
 Everyone you log from one death is saved as one death, so the list can show who runs
 together ("ganks with ...").
@@ -214,7 +216,7 @@ In Discord:
 | GoopKOS is not listed at character select | The folder must be `...\_forever_\Interface\AddOns\GoopKOS\` and contain `GoopKOS.toc`. If it still does not appear, try `_retail_\Interface\AddOns\` |
 | Nothing happens when I type `/kos`, or something else answers | Another addon may own `/kos`: type `/goopkos open` instead, or click the minimap skull. Otherwise check GoopKOS is ticked under AddOns and type `/reload`. `/kos version` should print a number |
 | The window does not open | If something is broken the addon now says so in chat in red: send that line to Heat. `/kos status` shows the rest |
-| No "Who killed you?" window when I died | It only opens when the addon saw an enemy player in the last three minutes or the game's death recap names one. Turn enemy nameplates on (`/kos nearby on`), check Settings → "Open Who killed you? when I die", and note it is off in battlegrounds. `/kos death` opens it by hand, `/kos add Name` logs someone directly |
+| No "Who killed you?" window when I died | It opens when the game's death recap names a player who hit you (nameplates not needed), or the addon saw an enemy player in the last three minutes. Check `/kos recap` right after dying to see what the game recorded, check Settings → "Open Who killed you? when I die", and note it is off in battlegrounds. `/kos death` opens it by hand, `/kos add Name` logs someone directly |
 | I do not see `[KOS]` tags or banners | Press **V** to turn enemy nameplates on, or type `/kos nearby on`. `/kos nearby` explains what it sees for your target. Banners are off inside instances and battlegrounds |
 | Entries from the website are missing | Type `/reload` after the GoopKOS program says the list changed. The program must be running or have run recently |
 | Friends' entries are not arriving | `/kos status` should show it is connected to the sharing channel. Sharing needs you to be logged in at the same time as someone else, and `/kos sync on` |

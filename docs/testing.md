@@ -89,7 +89,7 @@ repeat: install `@electric-sql/pglite` somewhere outside the repo and replay
 
 Restart WoW first (new files). Then:
 (`BNGetInfo()` is already confirmed: it works, the BattleTag is the second value.)
-1. `/kos version` says 0.10.10. `/kos open` opens the window; try every tab.
+1. `/kos version` says 0.10.11. `/kos open` opens the window; try every tab.
    A few seconds after login `/kos status` should say the sharing channel is connected.
 2. Minimap skull appears; click, right-click, drag.
 3. Target or mouse over a few Horde players, `/kos death`, tick some, press
